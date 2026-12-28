@@ -6,7 +6,7 @@ import { QueryCache, QueryClient, useMutation } from '@tanstack/react-query';
 import { type PersistedClient, persistQueryClientRestore, persistQueryClientSubscribe } from '@tanstack/react-query-persist-client';
 import { del, get, set } from 'idb-keyval';
 import { ErrorInfoSchema } from './gen/errors_pb';
-import { ShortService } from './gen/short_pb';
+import { type Account, ShortService } from './gen/short_pb';
 import { useDevice } from './device';
 import { tell } from './ui/tell';
 
@@ -21,7 +21,7 @@ export const methods = ShortService.method;
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
-const isOutage = (e: unknown) =>
+export const isOutage = (e: unknown) =>
   !(e instanceof ConnectError) || [Code.Unavailable, Code.Unknown, Code.DeadlineExceeded].includes(e.code);
 export const isSignedOut = (e: unknown) => e instanceof ConnectError && e.code === Code.Unauthenticated;
 
@@ -43,6 +43,11 @@ export const queries = new QueryClient({
     mutations: { networkMode: 'always' },
   },
 });
+
+export const accountKey = createConnectQueryKey({ schema: ShortService.method.getAccount, transport, input: {}, cardinality: 'finite' });
+
+/** The email of the signed-in account. */
+export const me = () => queries.getQueryData<Account>(accountKey)?.email;
 
 /** Read these again wherever they are shown. */
 export const refresh = (...list: DescMethodUnary[]) =>

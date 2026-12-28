@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use kakarot::Result;
 use kinetio_http::json::{FromJson, from_slice};
@@ -16,6 +16,8 @@ use crate::usecase::ports::Safety;
 const SAFE_BROWSING: &str = "https://safebrowsing.googleapis.com/v5/urls:search";
 /// The most addresses one Safe Browsing call takes.
 const BATCH: usize = 50;
+/// How long all calls for one check may take.
+const BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 struct List {
@@ -88,22 +90,13 @@ impl Blocklists {
     /// # Errors
     /// When the file cannot be read.
     pub fn new(file: Option<PathBuf>, key: Option<String>) -> Result<Blocklists> {
-        let agent = Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(5)))
-            .build();
         let lists = Blocklists {
             file,
             list: RwLock::default(),
-            google: key.map(|k| (Agent::new_with_config(agent), k)),
+            google: key.map(|k| (Agent::new_with_defaults(), k)),
         };
         lists.reload()?;
         Ok(lists)
-    }
-
-    /// Whether Safe Browsing is asked too.
-    #[must_use]
-    pub fn is_online(&self) -> bool {
-        self.google.is_some()
     }
 
     fn current(&self) -> Arc<List> {
@@ -141,20 +134,29 @@ impl Blocklists {
     /// Mark in `out` which of `urls` Safe Browsing knows. Its answer names
     /// parts of addresses, not which address they belong to, so a batch
     /// with a match is split until the match stands alone.
-    fn ask_google(agent: &Agent, key: &str, urls: &[&str], out: &mut [bool]) -> Result<()> {
+    fn ask_google(
+        google: &(Agent, String),
+        end: Instant,
+        urls: &[&str],
+        out: &mut [bool],
+    ) -> Result<()> {
         if urls.is_empty() {
             return Ok(());
         }
+        let (agent, key) = google;
         let mut request = agent
             .get(SAFE_BROWSING)
             .query("alt", "json")
-            .query("key", key);
+            .query("key", key)
+            .config()
+            .timeout_global(Some(end.saturating_duration_since(Instant::now())))
+            .build();
         for u in urls {
             request = request.query("urls", u);
         }
         let fail = |e: ureq::Error| {
             // The error can hold the address, and with it the key.
-            let e = e.to_string().replace(key, "…");
+            let e = e.to_string().replace(key.as_str(), "…");
             kakarot::Error::internal_msg(format!("ask Safe Browsing: {e}"))
         };
         let body = request
@@ -175,26 +177,32 @@ impl Blocklists {
         }
         let half = urls.len() / 2;
         let ((a, b), (x, y)) = (urls.split_at(half), out.split_at_mut(half));
-        Self::ask_google(agent, key, a, x)?;
-        Self::ask_google(agent, key, b, y)
+        Self::ask_google(google, end, a, x)?;
+        Self::ask_google(google, end, b, y)
     }
 }
 
 impl Safety for Blocklists {
-    fn blocked(&self, urls: &[&str], online: bool) -> Vec<bool> {
+    fn check(&self, urls: &[&str], online: bool) -> Vec<Option<bool>> {
         let list = self.current();
-        let mut out: Vec<bool> = urls.iter().map(|u| list.has(u)).collect();
-        if let (true, Some((agent, key))) = (online, &self.google) {
-            for (urls, out) in urls.chunks(BATCH).zip(out.chunks_mut(BATCH)) {
-                let mut found = vec![false; urls.len()];
-                // Links can still be made while Google is unreachable; the
-                // daily scan checks them again.
-                if let Err(e) = Self::ask_google(agent, key, urls, &mut found) {
-                    eprintln!("safe browsing: {e}");
-                }
-                for (o, f) in out.iter_mut().zip(found) {
-                    *o |= f;
-                }
+        let clean = self.google.is_none().then_some(false);
+        let mut out: Vec<Option<bool>> = urls
+            .iter()
+            .map(|u| if list.has(u) { Some(true) } else { clean })
+            .collect();
+        let Some(google) = self.google.as_ref().filter(|_| online) else {
+            return out;
+        };
+        let end = Instant::now() + BUDGET;
+        for (urls, out) in urls.chunks(BATCH).zip(out.chunks_mut(BATCH)) {
+            let mut found = vec![false; urls.len()];
+            // The rest would most likely fail too, and somebody waits.
+            if let Err(e) = Self::ask_google(google, end, urls, &mut found) {
+                eprintln!("safe browsing: {e}");
+                break;
+            }
+            for (o, f) in out.iter_mut().zip(found) {
+                *o = Some(f || *o == Some(true));
             }
         }
         out
@@ -241,8 +249,8 @@ mod tests {
             .unwrap();
         assert!(b.reload().unwrap());
         assert_eq!(
-            b.blocked(&["https://one.example/", "https://two.example/"], true),
-            [false, true]
+            b.check(&["https://one.example/", "https://two.example/"], true),
+            [Some(false), Some(true)]
         );
     }
 }

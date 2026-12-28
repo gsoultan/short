@@ -148,6 +148,11 @@ pub struct ShortenLink {
     /// Country and device rules, and the other sides of an A/B split.
     #[proto(7)]
     pub targets: Option<TargetList>,
+    /// Your own id for this request, at most 64 characters. Sending it
+    /// again returns the link it made before, so a request without an
+    /// answer can be repeated.
+    #[proto(8)]
+    pub request_id: Option<String>,
 }
 
 /// Changes a link. A field left out stays as it is.

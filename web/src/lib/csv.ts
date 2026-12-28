@@ -30,12 +30,14 @@ export interface Site {
   own: string[];
 }
 
+/** Read CSV, with commas or, as Excel writes it in much of Europe, semicolons. */
 export function parse(text: string): string[][] {
   const out: string[][] = [];
   let row: string[] = [];
   let cell = '';
   let quoted = false;
   const src = text.replace(/^\uFEFF/, '');
+  const separator = /^[^,\r\n]*;[^,\r\n]*(?:[\r\n]|$)/.test(src) ? ';' : ',';
   const endRow = () => {
     row.push(cell.trim());
     cell = '';
@@ -50,13 +52,17 @@ export function parse(text: string): string[][] {
         cell += '"';
         i++;
       } else quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === ',') {
+    } else if (c === '"' && !cell.trim()) {
+      // Elsewhere in a cell, a quote is only a quote.
+      cell = '';
+      quoted = true;
+    } else if (c === separator) {
       row.push(cell.trim());
       cell = '';
     } else if (c === '\n') endRow();
     else if (c !== '\r') cell += c;
   }
+  if (quoted) throw new Error(`The quote (") that opens in row ${out.length} is never closed.`);
   endRow();
   return out;
 }

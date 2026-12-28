@@ -1,4 +1,4 @@
-import { createConnectQueryKey, callUnaryMethod } from '@connectrpc/connect-query';
+import { callUnaryMethod } from '@connectrpc/connect-query';
 import {
   createRootRoute,
   createRoute,
@@ -10,7 +10,7 @@ import {
   useLocation,
 } from '@tanstack/react-router';
 import { Button } from '@mantine/core';
-import { explain, isSignedOut, methods, onSignedOut, queries, transport } from './api';
+import { accountKey, explain, forget, isSignedOut, methods, onSignedOut, queries, transport } from './api';
 import type { LinksSearch } from './pages/Links';
 import { Page, Trouble } from './ui/parts';
 import { Shell } from './ui/Shell';
@@ -55,7 +55,7 @@ const signIn = createRoute({
 });
 
 const account = {
-  queryKey: createConnectQueryKey({ schema: methods.getAccount, transport, input: {}, cardinality: 'finite' }),
+  queryKey: accountKey,
   queryFn: () => callUnaryMethod(transport, methods.getAccount, {}),
   networkMode: 'always' as const,
   retry: false,
@@ -158,5 +158,6 @@ onSignedOut(() => {
   if (!pathname.startsWith('/app/') && pathname !== '/app') return;
   if (pathname === '/app/sign-in') return;
   queries.removeQueries({ queryKey: account.queryKey });
-  void router.navigate({ to: '/app/sign-in', search: { next: inApp(href) } });
+  // Another tab may have signed out, so nothing of the account is kept.
+  void router.navigate({ to: '/app/sign-in', search: { next: inApp(href) } }).then(forget);
 });

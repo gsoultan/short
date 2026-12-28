@@ -34,7 +34,8 @@ export default defineConfig({
         // Every other address on this host is a short link, which only the
         // server can answer.
         navigateFallback: '/index.html',
-        navigateFallbackAllowlist: [/^\/$/, /^\/app(\/|$)/],
+        // Matched against the path with its query.
+        navigateFallbackAllowlist: [/^\/(\?|$)/, /^\/app([/?]|$)/],
         cleanupOutdatedCaches: true,
       },
     }),

@@ -2,6 +2,7 @@
 //! behind them.
 
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
@@ -13,6 +14,19 @@ use crate::usecase::ports::{LinkRow, RouteCache, Store};
 
 type Key = (i64, Box<str>);
 type Hosts = Arc<HashMap<String, i64>>;
+
+fn without_port(host: &str) -> &str {
+    match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    }
+}
+
+/// The main host may have a port, which visitors may or may not send.
+fn by_name(hosts: Vec<(String, i64)>) -> Hosts {
+    let name = |h: String| without_port(&h).to_ascii_lowercase();
+    Arc::new(hosts.into_iter().map(|(h, id)| (name(h), id)).collect())
+}
 
 /// Links by domain and code.
 pub struct Routes {
@@ -33,7 +47,7 @@ impl Routes {
     /// # Errors
     /// When the database fails.
     pub fn new(store: Arc<dyn Store>) -> Result<Routes> {
-        let hosts = Arc::new(store.verified_hosts()?.into_iter().collect());
+        let hosts = by_name(store.verified_hosts()?);
         Ok(Routes {
             store,
             found: Cache::builder()
@@ -49,29 +63,28 @@ impl Routes {
         })
     }
 
-    /// The domain a request's `Host` names; the main one when it is not a
-    /// custom domain.
+    /// The domain a request's `Host` names; `None` for a name that is not
+    /// one of this server's, which must not show anybody's links. An
+    /// address, or a name without a dot such as a container's, is the
+    /// server itself.
     #[must_use]
-    pub fn domain(&self, host: &str) -> i64 {
-        let name = host.rsplit_once(':').map_or(host, |(name, port)| {
-            if port.bytes().all(|b| b.is_ascii_digit()) {
-                name
-            } else {
-                host
-            }
-        });
+    pub fn domain(&self, host: &str) -> Option<i64> {
+        let name = without_port(host).trim_end_matches('.');
         let hosts = self.hosts.read().unwrap_or_else(PoisonError::into_inner);
-        let name = name.trim_end_matches('.');
-        if name.bytes().any(|b| b.is_ascii_uppercase()) {
-            return hosts.get(&name.to_ascii_lowercase()).copied().unwrap_or(1);
-        }
-        hosts.get(name).copied().unwrap_or(1)
+        let found = if name.bytes().any(|b| b.is_ascii_uppercase()) {
+            hosts.get(&name.to_ascii_lowercase())
+        } else {
+            hosts.get(name)
+        };
+        let is_ours =
+            || !name.contains('.') || name.starts_with('[') || name.parse::<Ipv4Addr>().is_ok();
+        found.copied().or_else(|| is_ours().then_some(1))
     }
 
     /// Whether `host` is a verified custom domain.
     #[must_use]
     pub fn is_custom(&self, host: &str) -> bool {
-        self.domain(host) != 1
+        self.domain(host).is_some_and(|id| id != 1)
     }
 
     /// The link at `code`, if memory knows: `Some(None)` is a code known
@@ -116,8 +129,7 @@ impl RouteCache for Routes {
     fn hosts_changed(&self) {
         // On an error the old list stays, and the next change tries again.
         if let Ok(hosts) = self.store.verified_hosts() {
-            let hosts = Arc::new(hosts.into_iter().collect());
-            *self.hosts.write().unwrap_or_else(PoisonError::into_inner) = hosts;
+            *self.hosts.write().unwrap_or_else(PoisonError::into_inner) = by_name(hosts);
         }
     }
 }

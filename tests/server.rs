@@ -483,6 +483,24 @@ fn clicks_and_targets() {
 }
 
 #[test]
+fn a_repeated_request_makes_one_link() {
+    let s = Server::start(&[]);
+    let (ann, bob) = (s.sign_up("ann@example.com"), s.sign_up("bob@example.com"));
+    let ask = json!({"url": "https://example.com/1", "alias": "once", "requestId": "r-1"});
+    let first = s.ok(&ann, "ShortenLink", ask.clone());
+    assert_eq!(s.ok(&ann, "ShortenLink", ask)["id"], first["id"]);
+    let random = json!({"url": "https://example.com/2", "requestId": "r-2"});
+    let second = s.ok(&ann, "ShortenLink", random.clone());
+    let again = s.ok(&ann, "ImportLinks", json!({"links": [random.clone()]}));
+    assert_eq!(again["rows"][0]["shortUrl"], second["shortUrl"]);
+    assert_ne!(s.ok(&bob, "ShortenLink", random)["id"], second["id"]);
+    let all = s.ok(&ann, "ListLinks", json!({}));
+    assert_eq!(all["links"].as_array().unwrap().len(), 2);
+    let long = json!({"url": "https://example.com", "requestId": "x".repeat(65)});
+    assert_eq!(s.rpc(&ann, "ShortenLink", long).status, 400);
+}
+
+#[test]
 fn import_and_qr() {
     let s = Server::start(&[]);
     let ann = s.sign_up("ann@example.com");
@@ -594,6 +612,29 @@ fn rest_api() {
     assert_eq!(s.rest(key, "DELETE", &path, None).status, 200);
     assert_eq!(s.rest(key, "GET", &path, None).status, 404);
 
+    // A key is for links. It cannot make itself a successor, say.
+    for (method, body) in [
+        ("CreateApiKey", json!({"name": "more"})),
+        ("ListApiKeys", json!({})),
+        ("AddDomain", json!({"host": "go.example.com"})),
+        ("CreateWebhook", json!({"url": "https://example.com"})),
+        ("UpdateSettings", json!({"retentionDays": 90})),
+    ] {
+        let url = format!("/short.ShortService/{method}");
+        assert_eq!(
+            s.rest(key, "POST", &url, Some(body)).status,
+            403,
+            "{method}"
+        );
+    }
+    let a = s.rest(
+        key,
+        "POST",
+        "/short.ShortService/ListLinks",
+        Some(json!({})),
+    );
+    assert_eq!(a.status, 200);
+
     let keys = s.ok(&ann, "ListApiKeys", json!({}));
     assert!(int(&keys["keys"][0]["lastUsedAt"]) > 0);
     assert!(!keys.to_string().contains(key));
@@ -678,6 +719,8 @@ fn domains() {
         check(&bob, &b)["problem"],
         "Another account already uses this domain."
     );
+    let list = s.ok(&ann, "ListDomains", json!({}));
+    assert_eq!(list["domains"][0]["verified"], true);
 
     // The same ending is a different link on each domain.
     s.shorten(&ann, "https://example.com/ours", "launch");
@@ -697,10 +740,15 @@ fn domains() {
         at("/launch", &s.host()).location(),
         "https://example.com/ours"
     );
-    assert_eq!(
-        at("/launch", "unknown.example").location(),
-        "https://example.com/ours"
-    );
+    // A name that is not a domain here has no links, whoever points it
+    // here; one behind a proxy or an address is this server.
+    for path in ["/launch", "/app", "/"] {
+        assert_eq!(at(path, "unknown.example").status, 404, "{path}");
+    }
+    for host in ["short:8080", "10.0.0.7:8080", "[::1]:8080"] {
+        let to = at("/launch", host);
+        assert_eq!(to.location(), "https://example.com/ours", "{host}");
+    }
     assert_eq!(at("/app", "go.example.com").status, 404);
     // A link may not lead to another short link.
     assert_eq!(
@@ -724,13 +772,46 @@ fn domains() {
     );
     s.ok(&ann, "DeleteLink", json!({"id": l["id"]}));
     s.ok(&ann, "RemoveDomain", json!({"id": d["id"]}));
-    assert_eq!(
-        at("/launch", "go.example.com").location(),
-        "https://example.com/ours"
-    );
+    assert_eq!(at("/launch", "go.example.com").status, 404);
     // Undo adds it again, with the record that is still in DNS.
     let d = s.ok(&ann, "AddDomain", json!({"host": "go.example.com"}));
     assert_eq!(check(&ann, &d)["verified"], true);
+}
+
+#[test]
+fn a_domain_follows_its_dns_record() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let s = Server::start(&[("DNS_SERVER", &dns(&records).to_string())]);
+    let (ann, bob) = (s.sign_up("ann@example.com"), s.sign_up("bob@example.com"));
+    let add = |who: &str| s.ok(who, "AddDomain", json!({"host": "go.example.com"}));
+    let check = |who: &str, d: &Value| s.ok(who, "CheckDomain", json!({"id": d["id"]}));
+    let (a, b) = (add(&ann), add(&bob));
+    let value = |d: &Value| d["recordValue"].as_str().unwrap().to_owned();
+    records.lock().unwrap().push(value(&a));
+    assert_eq!(check(&ann, &a)["verified"], true);
+    s.ok(
+        &ann,
+        "ShortenLink",
+        json!({"url": "https://example.com/old", "alias": "launch", "host": "go.example.com"}),
+    );
+
+    // The domain is sold: its new owner's record replaces the old one.
+    *records.lock().unwrap() = vec![value(&b)];
+    assert_eq!(check(&bob, &b)["verified"], true);
+    let lost = &s.ok(&ann, "ListDomains", json!({}))["domains"][0];
+    assert!(lost["verified"].is_null(), "{lost}");
+    assert_eq!(lost["problem"], "Another account now has this domain.");
+    let on = [("host", "go.example.com")];
+    assert_eq!(s.visit("/launch", &on).status, 404, "not ann's any more");
+    s.ok(
+        &bob,
+        "ShortenLink",
+        json!({"url": "https://example.com/new", "alias": "launch", "host": "go.example.com"}),
+    );
+    assert_eq!(
+        s.visit("/launch", &on).location(),
+        "https://example.com/new"
+    );
 }
 
 #[test]
@@ -908,6 +989,49 @@ fn blocklist() {
     );
     assert_eq!(l["status"], "active");
     assert_eq!(s.visit("/gift", &[]).location(), "https://fine.example/");
+}
+
+/// A Safe Browsing that takes calls and never answers.
+fn silent_proxy() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || listener.incoming().collect::<Vec<_>>());
+    url
+}
+
+#[test]
+fn links_can_be_made_while_safe_browsing_hangs() {
+    let proxy = silent_proxy();
+    let s = Server::start(&[("SAFE_BROWSING_KEY", "key"), ("HTTPS_PROXY", &proxy)]);
+    let ann = s.sign_up("ann@example.com");
+    let links: Vec<Value> = (0..200)
+        .map(|i| json!({"url": format!("https://example.com/{i}"), "alias": format!("imp-{i}")}))
+        .collect();
+    let start = std::time::Instant::now();
+    let done = s.ok(&ann, "ImportLinks", json!({"links": links}));
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    assert_eq!(done["rows"].as_array().unwrap().len(), 200);
+}
+
+#[test]
+fn a_blocked_link_stays_blocked_while_safe_browsing_is_away() {
+    let mut s = Server::start(&[
+        ("SAFE_BROWSING_KEY", "key"),
+        ("HTTPS_PROXY", "http://127.0.0.1:1"),
+    ]);
+    let ann = s.sign_up("ann@example.com");
+    let l = s.shorten(&ann, "https://malware.example/", "bad");
+    s.down();
+    rusqlite::Connection::open(s.dir.path().join("data/short.db"))
+        .unwrap()
+        .execute("UPDATE links SET is_blocked = 1", [])
+        .unwrap();
+    s.up();
+    // The scan at the start is over long before this.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert_eq!(s.visit("/bad", &[]).status, 403);
+    let moved = json!({"id": l["id"], "url": "https://malware.example/2"});
+    assert_eq!(s.ok(&ann, "UpdateLink", moved)["status"], "blocked");
 }
 
 #[test]

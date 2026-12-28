@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -59,12 +59,16 @@ impl ClickQueue {
 
     /// Queue a click. Never blocks.
     pub fn push(&self, click: Click) {
-        if let Err(TrySendError::Full(_)) = self.sender.try_send(Message::Click(Box::new(click))) {
+        if self
+            .sender
+            .try_send(Message::Click(Box::new(click)))
+            .is_err()
+        {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    /// Clicks dropped because the queue was full.
+    /// Clicks dropped because the queue was full, or its thread is gone.
     #[must_use]
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)

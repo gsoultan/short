@@ -64,19 +64,31 @@ pub fn check_domain(core: &Core, user: &User, id: i64) -> Result<Domain> {
     if domain.verified {
         return Ok(domain);
     }
-    let problem = match core.dns.txt(&domain.record_name) {
-        Ok(records) if records.iter().any(|r| r.trim() == domain.record_value) => "",
-        Ok(records) if records.is_empty() => "The TXT record is missing.",
+    let records = core.dns.txt(&domain.record_name);
+    let has = |value: &str| {
+        let all = records.as_deref().unwrap_or_default();
+        all.iter().any(|r| r.trim() == value)
+    };
+    let problem = match &records {
+        Ok(_) if has(&domain.record_value) => "",
+        Ok(all) if all.is_empty() => "The TXT record is missing.",
         Ok(_) => "The TXT record has another value.",
         Err(_) => "DNS didn\u{2019}t answer. Try again in a minute.",
     };
-    if core.store.set_domain_checked(user.id, id, now(), problem)? {
-        if problem.is_empty() {
-            core.routes.hosts_changed();
-        }
-    } else {
+    if !problem.is_empty() {
+        core.store.set_domain_problem(user.id, id, now(), problem)?;
+        return find();
+    }
+    // Whoever controls the DNS has the domain. While both records are
+    // there, it stays where it is.
+    let holder = core.store.domain_holder(&domain.host)?;
+    if holder.is_some_and(|h| has(&h.record_value)) {
         let m = "Another account already uses this domain.";
-        core.store.set_domain_checked(user.id, id, now(), m)?;
+        core.store.set_domain_problem(user.id, id, now(), m)?;
+    } else {
+        let lost = "Another account now has this domain.";
+        core.store.take_domain(user.id, id, now(), lost)?;
+        core.routes.hosts_changed();
     }
     find()
 }

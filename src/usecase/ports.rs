@@ -36,6 +36,9 @@ pub struct LinkRow {
     pub created_at: i64,
     /// Its rules and other sides, in order.
     pub targets: Vec<Target>,
+    /// The id its owner's app gave the request that made it. Only for a
+    /// new link.
+    pub request_id: Option<String>,
 }
 
 impl LinkRow {
@@ -72,7 +75,8 @@ pub struct LinkFilter {
 
 /// Links in the database.
 pub trait Links {
-    /// Store a link and its targets; `None` when its code is taken.
+    /// Store a link and its targets; `None` when its code is taken. A
+    /// request that made one before gets that one.
     fn insert_link(&self, link: &LinkRow) -> Result<Option<LinkRow>>;
     /// A link of `owner`'s.
     fn link(&self, owner: i64, id: i64) -> Result<Option<LinkRow>>;
@@ -142,9 +146,12 @@ pub trait Domains {
     fn domains(&self, user: i64) -> Result<Vec<Domain>>;
     /// Store an unverified domain; `None` when the account has it.
     fn insert_domain(&self, user: i64, host: &str, token: &str) -> Result<Option<Domain>>;
-    /// Note the outcome of a DNS check: a problem, or none when it is
-    /// verified. False when another account verified the host first.
-    fn set_domain_checked(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<bool>;
+    /// Note why a DNS check did not verify a domain.
+    fn set_domain_problem(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<()>;
+    /// Who has verified `host`, as they see it.
+    fn domain_holder(&self, host: &str) -> Result<Option<Domain>>;
+    /// Verify a domain, taking it from the account that had it.
+    fn take_domain(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<()>;
     /// Remove a domain no link uses.
     fn delete_domain(&self, user: i64, id: i64) -> Result<()>;
 }
@@ -221,9 +228,10 @@ pub trait ClickStats: Send + Sync {
 
 /// Knows bad addresses.
 pub trait Safety: Send + Sync {
-    /// Which of `urls` are on a blocklist. `online` also asks the outside
-    /// service, when there is one.
-    fn blocked(&self, urls: &[&str], online: bool) -> Vec<bool>;
+    /// Whether each of `urls` is on a blocklist; `None` when that is not
+    /// known, because the outside service was not asked or did not
+    /// answer. `online` asks it, when there is one.
+    fn check(&self, urls: &[&str], online: bool) -> Vec<Option<bool>>;
 }
 
 /// Looks up DNS.

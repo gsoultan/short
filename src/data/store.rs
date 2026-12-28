@@ -222,6 +222,7 @@ fn link_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
         is_blocked: r.get(11)?,
         created_at: r.get(12)?,
         targets: Vec::new(),
+        request_id: None,
     })
 }
 
@@ -312,14 +313,24 @@ fn save_targets(tx: &Transaction<'_>, row: &LinkRow) -> rusqlite::Result<()> {
 impl Links for Db {
     fn insert_link(&self, link: &LinkRow) -> Result<Option<LinkRow>> {
         self.write(|tx| {
+            if let Some(request) = &link.request_id {
+                let made = link_where(
+                    tx,
+                    "WHERE l.user_id = ?1 AND l.request_id = ?2",
+                    params![link.owner, request],
+                )?;
+                if made.is_some() {
+                    return Ok(made);
+                }
+            }
             // The owner may reuse the code of a link they just deleted.
             tx.execute(
                 "DELETE FROM links WHERE domain_id = ?1 AND code = ?2 AND user_id = ?3 AND deleted_at IS NOT NULL",
                 params![link.domain_id, link.code, link.owner],
             )?;
             let n = tx.execute(
-                "INSERT INTO links (domain_id, code, target_url, weight, user_id, expires_at, password_hash, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT DO NOTHING",
+                "INSERT INTO links (domain_id, code, target_url, weight, user_id, expires_at, password_hash, created_at, request_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT DO NOTHING",
                 params![
                     link.domain_id,
                     link.code,
@@ -328,7 +339,8 @@ impl Links for Db {
                     link.owner,
                     link.expires_at,
                     link.password_hash,
-                    link.created_at
+                    link.created_at,
+                    link.request_id
                 ],
             )?;
             if n == 0 {
@@ -699,15 +711,36 @@ impl Domains for Db {
         })
     }
 
-    fn set_domain_checked(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<bool> {
+    fn set_domain_problem(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<()> {
         self.write(|tx| {
-            let n = tx.execute(
-                "UPDATE OR IGNORE domains
-                 SET checked_at = ?3, problem = ?4, verified_at = CASE WHEN ?4 = '' THEN ?3 ELSE verified_at END
-                 WHERE id = ?1 AND user_id = ?2",
+            tx.execute(
+                "UPDATE domains SET checked_at = ?3, problem = ?4 WHERE id = ?1 AND user_id = ?2",
                 params![id, user, now, problem],
             )?;
-            Ok(n == 1)
+            Ok(())
+        })
+    }
+
+    fn domain_holder(&self, host: &str) -> Result<Option<Domain>> {
+        self.read(|c| {
+            let all = domain_where(c, "WHERE d.host = ?1 AND d.verified_at IS NOT NULL", [host])?;
+            Ok(all.into_iter().next())
+        })
+    }
+
+    fn take_domain(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE domains SET verified_at = NULL, checked_at = ?3, problem = ?4
+                 WHERE id != ?1 AND host = (SELECT host FROM domains WHERE id = ?1 AND user_id = ?2)",
+                params![id, user, now, problem],
+            )?;
+            tx.execute(
+                "UPDATE domains SET verified_at = ?3, checked_at = ?3, problem = ''
+                 WHERE id = ?1 AND user_id = ?2",
+                [id, user, now],
+            )?;
+            Ok(())
         })
     }
 

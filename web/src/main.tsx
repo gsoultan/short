@@ -47,6 +47,7 @@ async function start() {
   );
   const send = () => void flush().catch(console.warn);
   window.addEventListener('online', send);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && send());
   send();
 }
 

@@ -3,12 +3,14 @@ import { type Stack, start } from './server';
 
 let people = 0;
 
+export type Call = (method: string, body?: object) => Promise<any>;
+
 interface Fixtures {
   page: Page;
   /** Signed in as someone new, on the list of links. */
   app: Page;
   /** Call the API as the page's account. */
-  call: (method: string, body?: object) => Promise<any>;
+  call: Call;
 }
 
 export const test = base.extend<Fixtures, { stack: Stack }>({
