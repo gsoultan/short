@@ -240,7 +240,7 @@ fn router(
     eps.register_http(&r, mws);
     r.serve_openapi(
         "GET /api/openapi.json",
-        httpx::Info::new("short", env!("CARGO_PKG_VERSION")),
+        httpx::Info::new("short", crate::VERSION),
     );
     r.handle_fn("GET /healthz", async |_: Ctx, _: &Request<'_>| {
         Response::text("ok\n")

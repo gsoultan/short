@@ -1,0 +1,23 @@
+name: Get ready to build the packages
+description: Builds the web app and installs what GoReleaser needs to build the server for other machines.
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version-file: web/package.json
+    - run: bun install --frozen-lockfile && bun run build
+      shell: bash
+      working-directory: web
+    - uses: Swatinem/rust-cache@v2
+    # Zig links for ARM, and for an older glibc than this machine has.
+    - run: |
+        python3 -m venv "$RUNNER_TEMP/zig"
+        "$RUNNER_TEMP/zig/bin/pip" install -q cargo-zigbuild==0.25.1 ziglang==0.17.1
+        echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+      shell: bash
+    - uses: goreleaser/goreleaser-action@v7
+      with:
+        version: v2.20.7
+        install-only: true

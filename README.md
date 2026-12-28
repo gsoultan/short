@@ -18,6 +18,33 @@ SQLite for links and accounts and
 
 ## Run it
 
+### On Linux
+
+Take the package for your system from the
+[releases](https://github.com/gsoultan/short/releases):
+
+```sh
+sudo apt install ./short_1.2.3_amd64.deb          # Debian 10, Ubuntu 20.04 or later
+sudo dnf install ./short-1.2.3-1.x86_64.rpm       # RHEL 8 or later, Fedora
+```
+
+There are packages for ARM as well (`arm64`, `aarch64`). Either one starts
+`short` as a systemd service, which also starts with the machine and comes
+back after a crash. It listens on `127.0.0.1:8080`, for a
+[proxy](#https-and-other-domains) on the same machine. Set at least
+`BASE_URL` in `/etc/short/short.env`, then restart it:
+
+```sh
+sudo systemctl restart short
+systemctl status short
+journalctl -u short -f        # its log
+```
+
+The data is in `/var/lib/short`. Upgrades keep it and the configuration, and
+removing the package leaves the data.
+
+### With Docker
+
 ```sh
 docker build -t short .
 docker run -d --name short -p 127.0.0.1:8080:8080 -v short:/data \
@@ -29,7 +56,9 @@ This is for a [proxy](#behind-a-proxy) on the same machine. With
 and so get around the limits on sign-ins and passwords. To try it without a
 proxy, leave `TRUST_PROXY` out and use `BASE_URL=http://localhost:8080`.
 
-Or without Docker, with [Rust](https://rustup.rs) and
+### From source
+
+With [Rust](https://rustup.rs) and
 [Bun](https://bun.sh) 1.5:
 
 ```sh
@@ -37,6 +66,8 @@ Or without Docker, with [Rust](https://rustup.rs) and
 cargo build --release
 BASE_URL=http://localhost:8080 target/release/short
 ```
+
+### Then
 
 Open `/` to shorten a link, or `/app` to make an account.
 
@@ -50,7 +81,7 @@ changed under Settings, but not reset, since the server sends no email.
 | --- | --- | --- |
 | `BASE_URL` | `http://localhost:8080` | Where people reach the server. Its host is the main short domain. |
 | `LISTEN` | `0.0.0.0:8080` | Address and port to listen on. |
-| `DATA_DIR` | `data` (`/data` in the image) | The folder with everything. |
+| `DATA_DIR` | `data` (`/data` in the image, `/var/lib/short` in the packages) | The folder with everything. |
 | `WORKERS` | all cores | Threads that serve requests. |
 | `TRUST_PROXY` | `0` | Which [proxies](#behind-a-proxy) to believe about a visitor's address: `1`, or a list like `127.0.0.1,cloudflare`. |
 | `ALLOW_ANONYMOUS` | `1` | Whether people without an account may shorten links. |
@@ -178,6 +209,9 @@ https:// {
 
 ```sh
 short backup /backups/2026-12-28        # or: docker exec short short backup /data/backup-1
+
+# With a package, as the user the service runs as:
+sudo -u short env DATA_DIR=/var/lib/short short backup /var/lib/short/backup-1
 ```
 
 This copies links, accounts and totals while the server runs. Click history
@@ -249,6 +283,23 @@ bun run test && bun run e2e        # the app; e2e needs a built app and server
 
 After changing the API's Rust types, run `kakarot proto .` and then
 `bun run proto` in `web/`.
+
+### Release
+
+The version is the Git tag. Nothing in the code has to change:
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+[GoReleaser](https://goreleaser.com) then builds the packages and puts them
+in a GitHub release, once all checks pass. A tag like `v1.3.0-rc.1` makes a
+prerelease. To build the packages without releasing them, with
+[Zig](https://ziglang.org) and
+[cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild), build the web
+app and run `goreleaser release --snapshot --clean`.
+
+### Measure
 
 To measure redirects, make some links and run
 `cargo run --release --example load -- localhost:8080 code1,code2`. On a

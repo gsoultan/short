@@ -1,0 +1,17 @@
+#!/bin/sh
+# The same steps as debhelper's: they keep a service that someone turned
+# off that way, and do nothing where systemd is not running.
+set -e
+case "$1" in configure | abort-upgrade | abort-deconfigure | abort-remove) ;; *) exit 0 ;; esac
+
+deb-systemd-helper unmask short.service >/dev/null || true
+if deb-systemd-helper --quiet was-enabled short.service; then
+    deb-systemd-helper enable short.service >/dev/null || true
+else
+    deb-systemd-helper update-state short.service >/dev/null || true
+fi
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    if [ -n "$2" ]; then action=restart; else action=start; fi
+    deb-systemd-invoke "$action" short.service >/dev/null || true
+fi

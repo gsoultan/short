@@ -105,7 +105,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         ["--version" | "-V"] => {
-            println!("short {}", env!("CARGO_PKG_VERSION"));
+            println!("short {}", short::VERSION);
             Ok(())
         }
         _ => {

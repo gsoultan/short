@@ -1,0 +1,11 @@
+#!/bin/sh
+# $1 is how many versions are installed now: 1 is a new install.
+running() { [ -d /run/systemd/system ]; }
+if running; then systemctl daemon-reload || true; fi
+if [ "$1" -eq 1 ]; then
+    systemctl enable short.service >/dev/null 2>&1 || true
+    if running; then systemctl start short.service || true; fi
+elif running; then
+    systemctl try-restart short.service || true
+fi
+exit 0
