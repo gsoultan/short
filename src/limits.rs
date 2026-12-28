@@ -8,10 +8,20 @@ use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use kakarot::{Code, Error, Result};
 use moka::sync::Cache;
 
+use crate::usecase::sha256;
+
 /// Wrong passwords one visitor may enter for one link.
 pub const PASSWORD_TRIES: u32 = 5;
 /// How long a visitor waits after too many.
 pub const PASSWORD_LOCK: Duration = Duration::from_secs(15 * 60);
+
+/// Wrong passwords one account may get, from everywhere together, before
+/// only its owner's usual addresses may go on trying.
+pub const ACCOUNT_TRIES: u32 = 50;
+/// How long that lasts after the last wrong one.
+pub const ACCOUNT_LOCK: Duration = Duration::from_secs(60 * 60);
+/// How long an address stays usual after a sign-in.
+const USUAL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// An address a caller is known by: a whole IPv6 network, since one
 /// machine has all of it.
@@ -42,7 +52,18 @@ pub struct Limits {
     create: DefaultKeyedRateLimiter<i64>,
     change: DefaultKeyedRateLimiter<i64>,
     outside: DefaultKeyedRateLimiter<i64>,
+    hashes: DefaultKeyedRateLimiter<i64>,
+    unlock: DefaultKeyedRateLimiter<IpAddr>,
     wrong: Cache<(i64, IpAddr), u32>,
+    /// Wrong passwords by what [`Limits::guess`] was given.
+    guesses: Cache<[u8; 32], u32>,
+    /// Where accounts signed in from.
+    usual: Cache<([u8; 32], IpAddr), ()>,
+}
+
+/// Names come from callers, who may send long ones.
+fn short_name(name: &str) -> [u8; 32] {
+    sha256(&name.trim().to_ascii_lowercase())
 }
 
 impl Default for Limits {
@@ -54,6 +75,17 @@ impl Default for Limits {
             create: limiter(3000, 5000),
             change: limiter(120, 120),
             outside: limiter(10, 10),
+            hashes: limiter(200, 200),
+            // Many people may share one address, such as an office's.
+            unlock: limiter(60, 120),
+            guesses: Cache::builder()
+                .max_capacity(100_000)
+                .time_to_live(ACCOUNT_LOCK)
+                .build(),
+            usual: Cache::builder()
+                .max_capacity(100_000)
+                .time_to_live(USUAL)
+                .build(),
             wrong: Cache::builder()
                 .max_capacity(100_000)
                 .time_to_live(PASSWORD_LOCK)
@@ -92,6 +124,62 @@ impl Limits {
     /// When there were too many.
     pub fn sign_up(&self, ip: IpAddr) -> Result<()> {
         check(&self.sign_up, &caller(ip), 1)
+    }
+
+    /// Count a password for an account before it is checked. `name` says
+    /// which account, or what the password is for. The same limit holds
+    /// when there is no such account, so it tells nothing.
+    ///
+    /// # Errors
+    /// When there were too many wrong ones.
+    pub fn guess(&self, name: &str) -> Result<()> {
+        let name = short_name(name);
+        if self.guesses.get(&name).unwrap_or(0) >= ACCOUNT_TRIES {
+            return Err(Error::new(
+                Code::new("rate_limited"),
+                "There were too many wrong passwords for this account. Try again in an hour.",
+            ));
+        }
+        self.guesses
+            .entry(name)
+            .and_upsert_with(|n| n.map_or(1, |n| n.into_value().saturating_add(1)));
+        Ok(())
+    }
+
+    /// Forget the wrong passwords, after the right one.
+    pub fn guessed_right(&self, name: &str) {
+        self.guesses.invalidate(&short_name(name));
+    }
+
+    /// Whether `email` signed in from `ip` lately. Strangers who guess
+    /// passwords cannot lock the owner out there.
+    #[must_use]
+    pub fn is_usual(&self, email: &str, ip: IpAddr) -> bool {
+        self.usual.contains_key(&(short_name(email), caller(ip)))
+    }
+
+    /// Note that `email` signed in from `ip`.
+    pub fn signed_in(&self, email: &str, ip: IpAddr) {
+        self.usual.insert((short_name(email), caller(ip)), ());
+    }
+
+    /// `n` passwords an account wants hashed for its links.
+    ///
+    /// # Errors
+    /// When there were too many.
+    pub fn hashes(&self, user: i64, n: usize) -> Result<()> {
+        if n == 0 {
+            return Ok(());
+        }
+        check(&self.hashes, &user, u32::try_from(n).unwrap_or(u32::MAX))
+    }
+
+    /// A password entered at `ip` for any link.
+    ///
+    /// # Errors
+    /// When there were too many.
+    pub fn unlock(&self, ip: IpAddr) -> Result<()> {
+        check(&self.unlock, &caller(ip), 1)
     }
 
     /// `n` new links by an account, or one by a visitor at `ip`.
@@ -145,11 +233,11 @@ impl Limits {
 
     /// Forget callers that have been quiet.
     pub fn clean(&self) {
-        for l in [&self.sign_in, &self.sign_up, &self.anonymous] {
+        for l in [&self.sign_in, &self.sign_up, &self.anonymous, &self.unlock] {
             l.retain_recent();
             l.shrink_to_fit();
         }
-        for l in [&self.create, &self.change, &self.outside] {
+        for l in [&self.create, &self.change, &self.outside, &self.hashes] {
             l.retain_recent();
             l.shrink_to_fit();
         }
@@ -170,6 +258,31 @@ mod tests {
         assert!(l.sign_in(ip("2001:db8::ffff")).is_err());
         assert!(l.sign_in(ip("2001:db8:0:1::1")).is_ok());
         assert_eq!(caller(ip("::ffff:192.0.2.1")), ip("192.0.2.1"));
+    }
+
+    #[test]
+    fn guesses_from_many_addresses_lock_an_account() {
+        let l = Limits::default();
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        l.signed_in("Ann@example.com", ip("192.0.2.1"));
+        for _ in 0..ACCOUNT_TRIES {
+            assert!(l.guess("ann@example.com").is_ok());
+        }
+        assert!(l.guess(" ANN@example.com").is_err());
+        assert!(l.guess("bob@example.com").is_ok());
+        assert!(l.is_usual("ann@example.com", ip("192.0.2.1")));
+        assert!(!l.is_usual("ann@example.com", ip("192.0.2.2")));
+        l.guessed_right("ann@example.com");
+        assert!(l.guess("ann@example.com").is_ok());
+    }
+
+    #[test]
+    fn hashing_is_limited() {
+        let l = Limits::default();
+        assert!(l.hashes(1, 200).is_ok(), "a whole import");
+        assert!(l.hashes(1, 0).is_ok());
+        assert!(l.hashes(1, 200).is_err());
+        assert!(l.hashes(2, 1).is_ok());
     }
 
     #[test]

@@ -40,8 +40,8 @@ BASE_URL=http://localhost:8080 target/release/short
 
 Open `/` to shorten a link, or `/app` to make an account.
 
-Anyone who can reach the server can make an account. There is no password
-reset, since the server sends no email.
+Anyone who can reach the server can make an account. A password can be
+changed under Settings, but not reset, since the server sends no email.
 
 ## Configuration
 
@@ -81,6 +81,21 @@ https:// {
 	reverse_proxy localhost:8080
 }
 ```
+
+## Security
+
+- Passwords are hashed with Argon2id; sessions and API keys are stored only
+  as hashes. Changing a password under Settings ends every other session.
+- Wrong passwords are limited for each address, and for each account from
+  everywhere together. Someone guessing cannot lock you out where you signed
+  in before.
+- The data folder is made readable only by the user the server runs as. It
+  holds the signing keys, so keep one you made yourself just as closed.
+- Webhooks never reach private addresses, unless `ALLOW_PRIVATE_WEBHOOKS`
+  is on.
+- On a public server, set `SAFE_BROWSING_KEY` or `BLOCKLIST_FILE`: without
+  one, nothing stops people from shortening links to harmful sites. Set
+  `ALLOW_ANONYMOUS=0` if only people with an account should make links.
 
 ## Back up and restore
 

@@ -43,6 +43,9 @@ pub fn is_private_ip(ip: IpAddr) -> bool {
                 || (s[0] & 0xffc0) == 0xfe80
                 || (s[0] & 0xffc0) == 0xfec0
                 || (s[0] == 0x2001 && s[1] == 0x0db8)
+                // NAT64 inside one network, and Teredo.
+                || s[..3] == [0x64, 0xff9b, 1]
+                || s[..2] == [0x2001, 0]
                 // IPv4-mapped, IPv4-compatible, NAT64 and 6to4 addresses.
                 || (s[..5] == [0; 5] && (s[5] == 0 || s[5] == 0xffff) && embedded(s[6], s[7]))
                 || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && embedded(s[6], s[7]))
@@ -174,6 +177,8 @@ mod tests {
             "http://[::ffff:10.0.0.1]/",
             "http://[64:ff9b::7f00:1]/",
             "http://[2002:0a00:0001::]/",
+            "http://[64:ff9b:1::a00:1]/",
+            "http://[2001:0:a00:1::1]/",
             "http://[fd00::1]/",
             "http://printer.local",
             "https://bank.example@evil.example/",

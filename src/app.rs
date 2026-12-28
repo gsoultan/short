@@ -59,7 +59,7 @@ impl Shared {
     /// When a file in the configuration or the data folder cannot be
     /// used.
     pub fn open(config: Config) -> Result<Arc<Shared>> {
-        std::fs::create_dir_all(&config.data)
+        crate::data::private_folder(&config.data)
             .map_err(|e| Error::internal_msg(format!("create {}: {e}", config.data.display())))?;
         let geo = Arc::new(Geo::open(config.geoip.as_deref())?);
         let safety = Arc::new(Blocklists::new(

@@ -7,6 +7,7 @@ use kakarot::{Error, Result};
 use kinetio::signal::{Signal, block};
 use short::app::{self, Shared};
 use short::config::Config;
+use short::data::private_folder;
 use short::data::store::Db;
 use short::telemetry::Telemetry;
 
@@ -74,7 +75,10 @@ fn backup(config: &Config, to: &Path) -> Result<()> {
         .map(drop)
         .is_ok();
     // A new folder, so that no backup overwrites another.
-    std::fs::create_dir(to).map_err(failed)?;
+    if to.exists() {
+        return Err(failed(std::io::ErrorKind::AlreadyExists.into()));
+    }
+    private_folder(to).map_err(failed)?;
     Db::backup(&config.database(), &to.join("short.db"))?;
     if stopped {
         copy_folder(&config.clicks(), &to.join("clicks")).map_err(failed)?;

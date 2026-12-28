@@ -2,8 +2,8 @@ use kakarot::{Code, Error, Result};
 
 use super::{Core, UNDO_SECS, field, missing, password, sha256};
 use crate::domain::{
-    Account, ApiKey, CreateApiKey, CreatedApiKey, MAX_PASSWORD, SignIn, SignUp, UpdateSettings,
-    User, now, random_base62,
+    Account, ApiKey, ChangePassword, CreateApiKey, CreatedApiKey, MAX_PASSWORD, SignIn, SignUp,
+    UpdateSettings, User, now, random_base62,
 };
 
 /// How long a session lasts without use, in seconds.
@@ -50,6 +50,32 @@ pub fn sign_in(core: &Core, input: &SignIn) -> Result<(Account, String)> {
             "That email address and password don\u{2019}t match.",
         )),
     }
+}
+
+/// Change the password and end every session but the one of `token`.
+///
+/// # Errors
+/// When the current password is wrong, or the database fails.
+pub fn change_password(
+    core: &Core,
+    user: &User,
+    token: &str,
+    input: &ChangePassword,
+) -> Result<()> {
+    let row = core.store.account_by_email(&user.email)?;
+    let ok = input.current.len() <= MAX_PASSWORD
+        && password::verify(
+            &input.current,
+            row.as_ref().map(|r| r.password_hash.as_str()),
+        );
+    if !ok {
+        return Err(field(
+            "current",
+            "That isn\u{2019}t your password now. Check it and try again.",
+        ));
+    }
+    let hash = password::hash(&input.password)?;
+    core.store.set_password(user.id, &hash, &sha256(token))
 }
 
 /// End a session.

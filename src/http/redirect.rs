@@ -285,6 +285,10 @@ impl Redirects {
         if entered.is_empty() {
             return again(Problem::Empty);
         }
+        // Each check is costly, and a visitor may try many links.
+        if self.limits.unlock(ip).is_err() {
+            return again(Problem::Busy);
+        }
         let Some(left) = self.limits.password_try(link.id, ip) else {
             return again(Problem::Locked);
         };

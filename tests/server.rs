@@ -310,6 +310,142 @@ fn listing() {
 }
 
 #[test]
+fn changing_a_password_signs_out_everywhere_else() {
+    let s = Server::start(&[]);
+    let ann = s.sign_up("ann@example.com");
+    let sign_in = |password: &str| {
+        s.rpc(
+            "",
+            "SignIn",
+            json!({"email": "ann@example.com", "password": password}),
+        )
+    };
+    let thief = cookie(&sign_in("correct horse"));
+    let bob = s.sign_up("bob@example.com");
+    let change = |who: &str, current: &str, password: &str| {
+        s.rpc(
+            who,
+            "ChangePassword",
+            json!({"current": current, "password": password}),
+        )
+    };
+    let wrong = change(&thief, "a guess", "battery staple");
+    assert_eq!(wrong.status, 400, "{wrong:?}");
+    assert!(wrong.text.contains("your password now"), "{wrong:?}");
+    assert_eq!(change(&ann, "correct horse", "short").status, 400);
+    assert_eq!(change("", "correct horse", "battery staple").status, 401);
+    let key = s.ok(&ann, "CreateApiKey", json!({"name": "x"}))["secret"].clone();
+    let by_key = s
+        .agent
+        .post(s.url("/short.ShortService/ChangePassword"))
+        .header("authorization", format!("Bearer {}", key.as_str().unwrap()))
+        .header("content-type", "application/json")
+        .send(json!({"current": "correct horse", "password": "battery staple"}).to_string());
+    assert_eq!(read(by_key).status, 403);
+
+    assert_eq!(change(&ann, "correct horse", "battery staple").status, 200);
+    assert_eq!(s.rpc(&thief, "GetAccount", json!({})).status, 401);
+    assert_eq!(s.rpc(&ann, "GetAccount", json!({})).status, 200);
+    assert_eq!(s.rpc(&bob, "GetAccount", json!({})).status, 200);
+    assert_eq!(sign_in("correct horse").status, 401);
+    assert_eq!(sign_in("battery staple").status, 200);
+}
+
+/// Guesses from many addresses count together, and do not lock the owner
+/// out where they usually sign in.
+#[test]
+fn guesses_from_many_addresses() {
+    let s = Server::start(&[("TRUST_PROXY", "1")]);
+    let sign_in = |ip: &str, password: &str| {
+        let r = s
+            .agent
+            .post(s.url("/short.ShortService/SignIn"))
+            .header("content-type", "application/json")
+            .header("x-forwarded-for", ip);
+        read(r.send(json!({"email": "ann@example.com", "password": password}).to_string())).status
+    };
+    s.sign_up("ann@example.com");
+    assert_eq!(sign_in("192.0.2.1", "correct horse"), 200);
+    for i in 0..50 {
+        assert_eq!(sign_in(&format!("198.51.100.{i}"), "a guess"), 401);
+    }
+    assert_eq!(sign_in("198.51.100.200", "correct horse"), 429);
+    assert_eq!(sign_in("192.0.2.1", "correct horse"), 200);
+}
+
+/// The data holds password hashes and signing keys.
+#[cfg(unix)]
+#[test]
+fn other_users_cannot_read_the_data() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut s = Server::start(&[]);
+    let mode = |p: &str| {
+        let m = std::fs::metadata(s.dir.path().join(p)).unwrap();
+        m.permissions().mode() & 0o777
+    };
+    assert_eq!((mode("data"), mode("data/short.db")), (0o700, 0o600));
+    assert_eq!(
+        (mode("data/short.db-wal"), mode("data/clicks")),
+        (0o600, 0o700)
+    );
+    let to = s.dir.path().join("copy");
+    assert!(
+        s.command()
+            .arg("backup")
+            .arg(&to)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(mode("copy"), 0o700);
+    // One made by an older version is closed too.
+    s.down();
+    let db = s.dir.path().join("data/short.db");
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o644)).unwrap();
+    s.up();
+    assert_eq!(
+        std::fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn passwords_are_hashed_only_so_often() {
+    let s = Server::start(&[("TRUST_PROXY", "1")]);
+    let ann = s.sign_up("ann@example.com");
+    // Rows that are refused before their password is hashed count too, and
+    // keep this test short.
+    let bad = vec![json!({"url": "nope", "password": "x"}); 200];
+    s.ok(&ann, "ImportLinks", json!({"links": bad}));
+    assert_eq!(
+        s.rpc(&ann, "ImportLinks", json!({"links": bad})).status,
+        429
+    );
+    // Links without passwords are not held up.
+    s.shorten(&ann, "https://example.com", "plain");
+
+    let bob = s.sign_up("bob@example.com");
+    let links: Vec<Value> = (0..40)
+        .map(|i| json!({"url": "https://example.com", "alias": format!("pw-{i}"), "password": "x"}))
+        .collect();
+    s.ok(&bob, "ImportLinks", json!({"links": links}));
+    // One this long is wrong without hashing it.
+    let long = "x".repeat(300);
+    let unlock = |i: usize| {
+        let r = s.agent.post(s.url(&format!("/pw-{}", i / 4)));
+        let r = r.header("x-forwarded-for", "192.0.2.7");
+        read(r.send_form([("password", &long)]))
+    };
+    assert_eq!(unlock(0).status, 403);
+    assert!(
+        (1..160)
+            .map(unlock)
+            .any(|a| a.status == 429 && a.text.contains("Wait a minute")),
+        "one visitor may not try every link at once"
+    );
+}
+
+#[test]
 fn passwords() {
     let s = Server::start(&[("TRUST_PROXY", "1")]);
     let ann = s.sign_up("ann@example.com");
@@ -989,6 +1125,25 @@ fn blocklist() {
     );
     assert_eq!(l["status"], "active");
     assert_eq!(s.visit("/gift", &[]).location(), "https://fine.example/");
+
+    // Deleting a link does not hide it from the scan.
+    let l = s.shorten(&ann, "https://late.example/", "late");
+    s.ok(&ann, "DeleteLink", json!({"id": l["id"]}));
+    s.down();
+    std::fs::write(&list, "late.example\n").unwrap();
+    s.up();
+    let blocked = || -> i64 {
+        let db = rusqlite::Connection::open(s.dir.path().join("data/short.db")).unwrap();
+        db.query_row(
+            "SELECT is_blocked FROM links WHERE code = 'late'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    eventually("the deleted link is blocked", || blocked() == 1);
+    s.ok(&ann, "RestoreLink", json!({"id": l["id"]}));
+    assert_eq!(s.visit("/late", &[]).status, 403);
 }
 
 /// A Safe Browsing that takes calls and never answers.
