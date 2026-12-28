@@ -316,7 +316,10 @@ fn a_new_server_waits_for_its_owner() {
     for path in ["/", "/app", "/app/sign-in"] {
         assert_eq!(s.visit(path, &[]).location(), "/setup", "{path}");
     }
-    assert!(s.visit("/setup", &[]).text.contains("id=\"root\""));
+    // The app, or what stands in for it in a build without one.
+    let app = s.visit("/setup", &[]).text;
+    let is_app = app.contains("id=\"root\"") || app.contains("The web app is not in this build");
+    assert!(is_app, "{app}");
     // At another address, it says which one is right.
     let lost = s.visit("/setup", &[("host", "other.example.com")]);
     assert!(lost.text.contains(&s.url("/setup")), "{lost:?}");
