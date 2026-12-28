@@ -1,7 +1,8 @@
+import { useQuery } from '@connectrpc/connect-query';
 import { Button, Card, PasswordInput, TextInput, Title } from '@mantine/core';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
-import { accountKey, api, forget, queries } from '../api';
+import { accountKey, api, forget, methods, queries } from '../api';
 import { text, useFields } from '../form';
 import { flush } from '../queue';
 import { Logo } from '../ui/parts';
@@ -9,7 +10,10 @@ import { Logo } from '../ui/parts';
 const route = getRouteApi('/app/sign-in');
 
 export function SignIn() {
-  const [joining, setJoining] = useState(false);
+  const [wantsToJoin, setJoining] = useState(false);
+  const site = useQuery(methods.getSite, {}, { staleTime: Number.POSITIVE_INFINITY });
+  const closed = site.data?.allowSignUp === false;
+  const joining = wantsToJoin && !closed;
   const { next } = route.useSearch();
   const router = useRouter();
   const title = joining ? 'Create account' : 'Sign in';
@@ -58,19 +62,23 @@ export function SignIn() {
               </Button>
             )}
           </form.Subscribe>
-          <p className="text-mut">
-            {joining ? 'Already have an account?' : 'New here?'}{' '}
-            <button
-              type="button"
-              className="min-h-11 font-bold text-ink underline"
-              onClick={() => {
-                setJoining(!joining);
-                form.reset(form.state.values);
-              }}
-            >
-              {joining ? 'Sign in' : 'Create an account'}
-            </button>
-          </p>
+          {closed ? (
+            <p className="text-mut">This server isn’t taking new accounts.</p>
+          ) : (
+            <p className="text-mut">
+              {joining ? 'Already have an account?' : 'New here?'}{' '}
+              <button
+                type="button"
+                className="min-h-11 font-bold text-ink underline"
+                onClick={() => {
+                  setJoining(!joining);
+                  form.reset(form.state.values);
+                }}
+              >
+                {joining ? 'Sign in' : 'Create an account'}
+              </button>
+            </p>
+          )}
         </Card>
       </main>
     </div>

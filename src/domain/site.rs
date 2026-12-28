@@ -10,6 +10,8 @@ pub struct Site {
     pub https: bool,
     /// Whether visitors without an account may shorten links.
     pub allow_anonymous: bool,
+    /// Whether anyone may make an account.
+    pub allow_sign_up: bool,
 }
 
 impl Site {
@@ -37,6 +39,9 @@ pub struct SiteInfo {
     /// Whether this server can tell a visitor's country.
     #[proto(3)]
     pub knows_countries: bool,
+    /// Whether anyone may make an account.
+    #[proto(4)]
+    pub allow_sign_up: bool,
 }
 
 /// A custom domain.

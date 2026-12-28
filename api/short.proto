@@ -280,6 +280,7 @@ message SiteInfo {
   string host = 1;
   bool allow_anonymous = 2;
   bool knows_countries = 3;
+  bool allow_sign_up = 4;
 }
 
 message Stats {

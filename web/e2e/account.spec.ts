@@ -88,6 +88,13 @@ test('settings are kept', async ({ app }) => {
   await expect(app.getByRole('combobox', { name: 'Keep click history for' })).toHaveValue('2 years');
 });
 
+test('no account can be made where sign-ups are closed', async ({ page }) => {
+  await page.route('**/short.ShortService/GetSite', (r) => r.fulfill({ json: { host: 'sho.rt' } }));
+  await page.goto('/app/sign-in');
+  await expect(page.getByText('This server isn’t taking new accounts.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create an account' })).toHaveCount(0);
+});
+
 test('change the password', async ({ app, call }) => {
   await app.getByRole('link', { name: 'Settings' }).click();
   const { email } = await call('GetAccount');
