@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Pushing a tag such as v1.2.3 releases 1.2.3; see "Release" in the README.
+version: 2
+project_name: short
+
+builds:
+  - builder: rust
+    binary: short
+    # The oldest glibc it runs on: Debian 10, Ubuntu 20.04, RHEL 8.
+    targets:
+      - x86_64-unknown-linux-gnu.2.28
+      - aarch64-unknown-linux-gnu.2.28
+    flags: [--release, --locked]
+    env:
+      - SHORT_VERSION={{ .Version }}
+
+nfpms:
+  - file_name_template: "{{ .ConventionalFileName }}"
+    formats: [deb, rpm]
+    homepage: https://github.com/gsoultan/short
+    maintainer: Gembit Soultan Shirazi <23358102+gsoultan@users.noreply.github.com>
+    description: A fast, self-hostable URL shortener.
+    license: MIT
+    section: web
+    priority: optional
+    mtime: "{{ .CommitDate }}"
+    contents:
+      - src: packaging/short.service
+        dst: /usr/lib/systemd/system/short.service
+      # It can hold a key, so only root reads it; systemd passes it on.
+      - src: packaging/short.env
+        dst: /etc/short/short.env
+        type: config|noreplace
+        file_info:
+          mode: 0600
+      - src: README.md
+        dst: /usr/share/doc/short/README.md
+      # Where Debian looks for it.
+      - src: LICENSE
+        dst: /usr/share/doc/short/copyright
+    overrides:
+      deb:
+        dependencies: ["libc6 (>= 2.28)", init-system-helpers, passwd]
+        scripts:
+          preinstall: packaging/user.sh
+          postinstall: packaging/deb/postinst
+          preremove: packaging/deb/prerm
+          postremove: packaging/deb/postrm
+      rpm:
+        dependencies: ["glibc >= 2.28", shadow-utils, systemd]
+        scripts:
+          preinstall: packaging/user.sh
+          postinstall: packaging/rpm/post
+          preremove: packaging/rpm/preun
+          postremove: packaging/rpm/postun
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-dev.{{ .ShortCommit }}"
+
+changelog:
+  use: github-native
+
+release:
+  prerelease: auto

@@ -1,0 +1,4 @@
+#!/bin/sh
+# The data in /var/lib/short stays.
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+exit 0
