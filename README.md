@@ -31,7 +31,7 @@ sudo dnf install ./short-1.2.3-1.x86_64.rpm       # RHEL 8 or later, Fedora
 There are packages for ARM as well (`arm64`, `aarch64`). Either one starts
 `short` as a systemd service, which also starts with the machine and comes
 back after a crash. It listens on `127.0.0.1:8080`, for a
-[proxy](#https-and-other-domains) on the same machine. Set at least
+[proxy](#behind-a-proxy) on the same machine, which it already trusts. Set at least
 `BASE_URL` in `/etc/short/short.env`, then restart it:
 
 ```sh
