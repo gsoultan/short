@@ -138,6 +138,8 @@ impl Server {
             .env("BASE_URL", self.url(""))
             .env("DATA_DIR", self.dir.path().join("data"))
             .env("WORKERS", "2")
+            // The tests need nothing from the web.
+            .env("BLOCKLIST_URL", "0")
             .envs(self.env.iter().map(|(k, v)| (k, v)));
         c
     }
@@ -309,6 +311,39 @@ pub fn dns(records: &std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> SocketAdd
         }
     });
     addr
+}
+
+/// A web server with a list, whose version is its length. Notes the
+/// status of each answer.
+pub fn web_list(list: &Arc<Mutex<String>>) -> (String, Arc<Mutex<Vec<u16>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/list.txt", listener.local_addr().unwrap());
+    let (list, answers) = (list.clone(), Arc::new(Mutex::new(Vec::new())));
+    let noted = answers.clone();
+    std::thread::spawn(move || {
+        for s in listener.incoming() {
+            let (mut s, mut head, mut buf) = (s.unwrap(), Vec::new(), [0; 4096]);
+            while !head.ends_with(b"\r\n\r\n") {
+                let n = s.read(&mut buf).unwrap();
+                head.extend(&buf[..n]);
+            }
+            let text = list.lock().unwrap().clone();
+            let etag = format!("\"{}\"", text.len());
+            let (status, body) = if String::from_utf8_lossy(&head).contains(&etag) {
+                (304, "")
+            } else {
+                (200, text.as_str())
+            };
+            write!(
+                s,
+                "HTTP/1.1 {status} X\r\netag: {etag}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            noted.lock().unwrap().push(status);
+        }
+    });
+    (url, answers)
 }
 
 /// A web server that answers with `status` and passes on what it got:

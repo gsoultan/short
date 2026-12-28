@@ -44,7 +44,12 @@ pub fn sign_in(core: &Core, input: &SignIn) -> Result<(Account, String)> {
             row.as_ref().map(|r| r.password_hash.as_str()),
         );
     match row {
-        Some(r) if ok => Ok((r.account, start_session(core, r.user.id)?)),
+        // Only to who knows the password.
+        Some(r) if ok && r.is_suspended => Err(Error::new(
+            Code::FORBIDDEN,
+            "This account was suspended. Ask the admin of this server why.",
+        )),
+        Some(r) if ok => Ok((get_account(core, &r.user)?, start_session(core, r.user.id)?)),
         _ => Err(Error::new(
             Code::UNAUTHORIZED,
             "That email address and password don\u{2019}t match.",
@@ -108,9 +113,14 @@ pub fn session(core: &Core, token: &str) -> Result<Option<(User, bool)>> {
 /// # Errors
 /// When the database fails.
 pub fn get_account(core: &Core, user: &User) -> Result<Account> {
-    core.store
+    let mut account = core
+        .store
         .account(user.id)?
-        .ok_or_else(|| missing("account"))
+        .ok_or_else(|| missing("account"))?;
+    if account.is_admin {
+        account.waiting_reports = core.store.waiting()?;
+    }
+    Ok(account)
 }
 
 /// Change the account's settings.

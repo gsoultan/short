@@ -1,6 +1,8 @@
 import { ActionIcon, AppShell } from '@mantine/core';
+import { useQuery } from '@connectrpc/connect-query';
 import { useNetwork } from '@mantine/hooks';
 import { Link, Outlet } from '@tanstack/react-router';
+import { methods } from '../api';
 import { useLook } from '../device';
 import { Icon, type IconName } from './icons';
 import { Logo } from './parts';
@@ -12,6 +14,9 @@ const NAV: { to: string; name: string; icon: IconName }[] = [
   { to: '/app/api-keys', name: 'API keys', icon: 'key' },
   { to: '/app/settings', name: 'Settings', icon: 'settings' },
 ];
+
+/** Only for the admin. On phones, where there is no room, Settings has it. */
+const SAFETY = { to: '/app/safety', name: 'Safety', icon: 'shield' } as const;
 
 // A link's clicks, its rules and the import page belong to Links.
 const isLinks = (path: string) => /^\/app(\/?$|\/links|\/import)/.test(path);
@@ -28,6 +33,8 @@ const LookButton = () => {
 /** The menu around every page of the app: at the side, or below on phones. */
 export function Shell({ path }: { path: string }) {
   const { online } = useNetwork();
+  const account = useQuery(methods.getAccount).data;
+  const waiting = Number(account?.waitingReports ?? 0);
   const current = (to: string) => (to === '/app' ? isLinks(path) : path.startsWith(to));
   return (
     <AppShell
@@ -46,7 +53,7 @@ export function Shell({ path }: { path: string }) {
           <Logo to="/app" />
         </div>
         <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
-          {NAV.map((n) => (
+          {[...NAV, ...(account?.isAdmin ? [SAFETY] : [])].map((n) => (
             <Link
               key={n.to}
               to={n.to}
@@ -56,6 +63,11 @@ export function Shell({ path }: { path: string }) {
             >
               <Icon name={n.icon} size={18} />
               {n.name}
+              {n.to === SAFETY.to && waiting > 0 && (
+                <span className="ml-auto rounded-full bg-badbg px-2 text-[13px] font-semibold text-bad" aria-label={`${waiting} reported`}>
+                  {waiting}
+                </span>
+              )}
             </Link>
           ))}
         </nav>
@@ -86,7 +98,7 @@ export function Shell({ path }: { path: string }) {
               key={n.to}
               to={n.to}
               activeOptions={{ exact: true }}
-              aria-current={current(n.to) ? 'page' : undefined}
+              aria-current={current(n.to) || (n.to === '/app/settings' && current(SAFETY.to)) ? 'page' : undefined}
               className="flex min-h-[60px] flex-1 flex-col items-center justify-center gap-0.5 text-[13px] font-medium text-mut aria-[current=page]:font-semibold aria-[current=page]:text-pri"
             >
               <Icon name={n.icon} size={22} />

@@ -22,7 +22,7 @@ const PERIODS = [
 
 const REASONS: [IconName, string, string][] = [
   ['bolt', 'Fast redirects', 'Popular links are served straight from memory by a single Rust program.'],
-  ['shield', 'Safe by default', 'Private-network addresses and sites reported as unsafe are blocked before a link goes live.'],
+  ['shield', 'Safe by default', 'Links are checked for phishing before they go live, and again later. Add + to any short link to see where it leads.'],
   ['chart', 'Private analytics', 'Clicks, referrers, countries and devices, with no third-party trackers.'],
   ['scripts', 'Made for scripts too', 'Create links from your own programs with an API key.'],
 ];

@@ -16,5 +16,10 @@ input,button{font:inherit;min-height:52px;border-radius:10px;border:1px solid va
 input{padding:0 14px;color:inherit;background:var(--panel)}
 #problem{min-height:24px;color:var(--bad);font-weight:600}
 button{border-color:var(--pri);color:var(--on);background:var(--pri);font-weight:600;cursor:pointer}
+ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+li{padding:14px;border:1px solid var(--edge);border-radius:10px;background:var(--panel);overflow-wrap:anywhere}
+a{color:var(--pri)}
+.button{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:10px;color:var(--on);background:var(--pri);font-weight:600;text-decoration:none}
+.plain{border-color:var(--edge);color:inherit;background:var(--panel)}
 :disabled{opacity:.5;cursor:not-allowed}
 :focus-visible{outline:2px solid var(--pri);outline-offset:2px}

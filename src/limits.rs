@@ -55,6 +55,7 @@ pub struct Limits {
     outside: DefaultKeyedRateLimiter<i64>,
     hashes: DefaultKeyedRateLimiter<i64>,
     unlock: DefaultKeyedRateLimiter<IpAddr>,
+    report: DefaultKeyedRateLimiter<IpAddr>,
     wrong: Cache<(i64, IpAddr), u32>,
     /// Wrong passwords by what [`Limits::guess`] was given.
     guesses: Cache<[u8; 32], u32>,
@@ -80,6 +81,7 @@ impl Default for Limits {
             hashes: limiter(200, 200),
             // Many people may share one address, such as an office's.
             unlock: limiter(60, 120),
+            report: limiter(5, 10),
             guesses: Cache::builder()
                 .max_capacity(100_000)
                 .time_to_live(ACCOUNT_LOCK)
@@ -192,6 +194,14 @@ impl Limits {
         check(&self.unlock, &caller(ip), 1)
     }
 
+    /// A link reported from `ip`.
+    ///
+    /// # Errors
+    /// When there were too many.
+    pub fn report(&self, ip: IpAddr) -> Result<()> {
+        check(&self.report, &caller(ip), 1)
+    }
+
     /// `n` new links by an account, or one by a visitor at `ip`.
     ///
     /// # Errors
@@ -249,6 +259,7 @@ impl Limits {
             &self.setup,
             &self.anonymous,
             &self.unlock,
+            &self.report,
         ] {
             l.retain_recent();
             l.shrink_to_fit();

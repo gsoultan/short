@@ -12,13 +12,15 @@ use kinetio::sync::Semaphore;
 use crate::domain::{
     Account, AddDomain, ApiKeys, ChangePassword, CheckDomain, CheckSetup, CreateApiKey,
     CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink, DeleteWebhook, Deliveries, Domain,
-    Domains, Done, FinishSetup, GetAccount, GetLink, GetOverview, GetQrCode, GetServer, GetSite,
-    GetStats, ImportLinks, Imported, Link, LinkPage, ListApiKeys, ListDeliveries, ListDomains,
-    ListLinks, ListWebhooks, Overview, QrCode, RemoveDomain, RestoreApiKey, RestoreLink,
-    RestoreWebhook, RetryDelivery, RevokeApiKey, ServerInfo, ShortenLink, SignIn, SignOut, SignUp,
-    SiteInfo, Stats, TestWebhook, UpdateLink, UpdateServer, UpdateSettings, User, Webhooks,
+    Domains, Done, FindLink, FinishSetup, GetAccount, GetLink, GetOverview, GetQrCode, GetSafety,
+    GetServer, GetSite, GetStats, ImportLinks, Imported, Link, LinkPage, ListApiKeys,
+    ListDeliveries, ListDomains, ListLinks, ListWebhooks, Overview, QrCode, RemoveDomain,
+    RestoreApiKey, RestoreLink, RestoreWebhook, RetryDelivery, ReviewLink, ReviewedLink,
+    RevokeApiKey, SafetyInfo, ServerInfo, SetSite, ShortenLink, SignIn, SignOut, SignUp, SiteInfo,
+    Stats, SuspendAccount, TestWebhook, UpdateLink, UpdateServer, UpdateSettings, User, Webhooks,
 };
 use crate::limits::Limits;
+use crate::usecase::ports::Ask;
 use crate::usecase::{self, Core};
 use crate::webhooks::Waker;
 
@@ -41,6 +43,22 @@ pub trait ShortService {
     /// Change who may use the server.
     #[grpc]
     async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo>;
+
+    /// Read what keeps the server's links safe.
+    #[grpc]
+    async fn get_safety(&self, ctx: Ctx, input: GetSafety) -> Result<SafetyInfo>;
+    /// Find any link of the server by its short address.
+    #[grpc]
+    async fn find_link(&self, ctx: Ctx, input: FindLink) -> Result<ReviewedLink>;
+    /// Block a link or let it go, and drop its reports.
+    #[grpc]
+    async fn review_link(&self, ctx: Ctx, input: ReviewLink) -> Result<Done>;
+    /// Suspend an account with all its links, or let it back.
+    #[grpc]
+    async fn suspend_account(&self, ctx: Ctx, input: SuspendAccount) -> Result<Done>;
+    /// Block or allow links to a site.
+    #[grpc]
+    async fn set_site(&self, ctx: Ctx, input: SetSite) -> Result<Done>;
 
     /// Create an account and sign in.
     #[grpc]
@@ -301,6 +319,53 @@ impl ShortService for Short {
         let user = self.changer(&ctx)?;
         self.run(move |c| usecase::update_server(c, &user, &input))
             .await
+    }
+
+    async fn get_safety(&self, ctx: Ctx, _: GetSafety) -> Result<SafetyInfo> {
+        let user = person(&ctx)?;
+        self.run(move |c| usecase::get_safety(c, &user)).await
+    }
+
+    async fn find_link(&self, ctx: Ctx, input: FindLink) -> Result<ReviewedLink> {
+        let user = person(&ctx)?;
+        self.run(move |c| usecase::find_link(c, &user, &input))
+            .await
+    }
+
+    async fn review_link(&self, ctx: Ctx, input: ReviewLink) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::review_link(c, &user, &input))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn suspend_account(&self, ctx: Ctx, input: SuspendAccount) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::suspend_account(c, &user, &input))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn set_site(&self, ctx: Ctx, input: SetSite) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        // Without a rule, only the outside service may know that a link
+        // it blocked is good again.
+        let ask = if input.rule.is_empty() {
+            Ask::Patient
+        } else {
+            Ask::Lists
+        };
+        self.run(move |c| usecase::set_site(c, &user, &input))
+            .await?;
+        // With many links this takes longer than a call may.
+        let core = self.core.clone();
+        kinetio::spawn(async move {
+            let done = kinetio::spawn_blocking(move || usecase::scan(&core, ask)).await;
+            if let Err(e) = done {
+                eprintln!("scan after a new rule: {e}");
+            }
+        });
+        Ok(Done {})
     }
 
     async fn sign_up(&self, ctx: Ctx, input: SignUp) -> Result<Account> {

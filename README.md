@@ -7,6 +7,9 @@ A URL shortener you run yourself: one program, one folder of data.
   that keep each visitor on the same side.
 - Clicks, visitors, referrers, countries, devices and browsers, without
   third-party trackers. No visitor addresses are stored.
+- Links checked for phishing when they are made and again later, a page that
+  shows where a link leads (add `+` to it), reports from visitors, and
+  tools for the admin to block links, sites and accounts.
 - Your own domains, CSV import and export, QR codes, webhooks, API keys, and
   a REST, gRPC and Connect API.
 - An app that installs on phones and computers and works offline.
@@ -102,7 +105,8 @@ sudo -u short env DATA_DIR=/var/lib/short short admin you@example.com    # with 
 | `ALLOW_ANONYMOUS` | the admin's choice | `1` or `0`: whether people without an account may shorten links. The admin cannot change it then. |
 | `ALLOW_SIGN_UP` | the admin's choice | The same for making an account. Accounts made before keep working. |
 | `GEOIP_DB` | | A country database in MaxMind's format, such as [GeoLite2 Country](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) or [DB-IP Lite](https://db-ip.com/db/download/ip-to-country-lite). Without one, countries are unknown and rules with a country never fit. |
-| `BLOCKLIST_FILE` | | Sites no link may lead to, one host a line. Read again when it changes. |
+| `BLOCKLIST_URL` | [PhishDestroy's list](https://github.com/phishdestroy/destroylist) | Lists of bad sites on the web, with commas between. They are read at the start and every hour. `0` for none. |
+| `BLOCKLIST_FILE` | | Sites no link may lead to, one host or address a line. Read again when it changes. |
 | `SAFE_BROWSING_KEY` | | A [Google Safe Browsing](https://developers.google.com/safe-browsing) key. Links are checked when they are made and once a day. The addresses links lead to are sent to Google. |
 | `DNS_SERVER` | the system's | Where to look up the records of domains, like `1.1.1.1:53`. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | Where to send metrics and traces, with OTLP over HTTP. |
@@ -215,10 +219,27 @@ https:// {
   holds the signing keys, so keep one you made yourself just as closed.
 - Webhooks never reach private addresses, unless `ALLOW_PRIVATE_WEBHOOKS`
   is on.
-- On a public server, set `SAFE_BROWSING_KEY` or `BLOCKLIST_FILE`: without
-  one, nothing stops people from shortening links to harmful sites. Under
-  Settings, the admin chooses whether visitors may shorten links and whether
-  anyone may make an account.
+
+### Phishing
+
+People who phish like short links, since they hide where they lead.
+
+- Every address of a link is checked when it is made or changed, those for
+  some countries, devices or sides of a split too, and all links are checked
+  again when a list changes. A link that turns out bad stops opening.
+- The lists are downloaded, so no address leaves the server. Only
+  `SAFE_BROWSING_KEY` sends them, to Google. No list knows a site that went up
+  minutes ago, so set it on a public server.
+- Links to other shorteners, such as `bit.ly`, are refused, since they hide
+  the same thing. The admin can allow one.
+- Anyone can add `+` to a short link, like `https://sho.rt/launch+`, to see
+  where it leads without going there, and report it.
+- The admin sees reports under Safety, and can block a link, everything on a
+  site, or an account with all its links. A site that a list has by mistake
+  can be allowed there.
+- Under Settings, the admin chooses whether visitors may shorten links and
+  whether anyone may make an account. Someone who phishes needs one of the
+  two.
 
 ## Back up and restore
 

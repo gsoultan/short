@@ -19,9 +19,9 @@ use crate::data::clicks::Click;
 use crate::data::geo::Geo;
 use crate::data::routes::Routes;
 use crate::domain::{MAX_PASSWORD, now, url_host};
-use crate::limits::Limits;
+use crate::limits::{Limits, caller};
 use crate::usecase::ports::LinkRow;
-use crate::usecase::{Core, keyed_hash, password};
+use crate::usecase::{Core, keyed_hash, password, report};
 
 /// Answers visits to short links.
 pub struct Redirects {
@@ -223,7 +223,7 @@ impl Redirects {
             return missing();
         };
         let now = now();
-        if link.is_blocked {
+        if link.is_blocked || link.is_removed {
             self.count("blocked");
             return Err(pages::blocked(&shown()));
         }
@@ -259,6 +259,43 @@ impl Redirects {
             return pages::password(&format!("{}/{}", link.host, link.code), problem);
         }
         self.send(req, &link, ip, StatusCode::FOUND)
+    }
+
+    /// Answer `GET /{code}+`: say where a link leads, without going there.
+    pub async fn preview(&self, req: &Request<'_>, code: &str) -> Response {
+        let host = req.header("host").unwrap_or_default();
+        match self.open(host, code).await {
+            Ok(link) => {
+                self.count("preview");
+                pages::preview(&link, false)
+            }
+            Err(page) => page,
+        }
+    }
+
+    /// Answer `POST /{code}+`, the button that reports a link.
+    pub async fn report(&self, req: &Request<'_>, code: &str) -> Response {
+        let host = req.header("host").unwrap_or_default();
+        let link = match self.open(host, code).await {
+            Ok(link) => link,
+            Err(page) => return page,
+        };
+        // Other sites must not report links in their visitors' names.
+        let is_ours = matches!(
+            req.header("sec-fetch-site"),
+            None | Some("same-origin" | "none")
+        );
+        let ip = client_ip(req, &self.trust_proxy);
+        if !is_ours || self.limits.report(ip).is_err() {
+            return pages::not_reported(&format!("{}/{}", link.host, link.code));
+        }
+        let (core, id) = (self.core.clone(), link.id);
+        if let Err(e) = kinetio::spawn_blocking(move || report(&core, id, caller(ip))).await {
+            eprintln!("report a link: {e}");
+            return pages::failed(&format!("{}/{}", link.host, link.code));
+        }
+        self.count("report");
+        pages::preview(&link, true)
     }
 
     /// Answer `POST /{code}`, the password form.

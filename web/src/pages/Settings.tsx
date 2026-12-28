@@ -7,7 +7,7 @@ import { api, forget, keepOffline, methods, refresh, useAction } from '../api';
 import { type Look, useDevice, useLook } from '../device';
 import { text, useFields } from '../form';
 import { newPasswordProblem } from '../lib/check';
-import { KEEP, size } from '../lib/format';
+import { KEEP, plural, size } from '../lib/format';
 import { dropMine, useWaiting } from '../queue';
 import { Await, Heading, Page } from '../ui/parts';
 import { tell } from '../ui/tell';
@@ -69,7 +69,7 @@ function ChangePassword({ email, close }: { email?: string; close: () => void })
 }
 
 /** What only the server's admin sees. */
-function Server() {
+function Server({ waiting }: { waiting: bigint }) {
   const server = useQuery(methods.getServer);
   const save = useAction(async (change: { allowSignUp?: boolean; allowAnonymous?: boolean }) => {
     if (!server.data) return;
@@ -104,6 +104,14 @@ function Server() {
                 disabled={s.anonymousIsFixed || save.isPending}
                 onChange={(e) => save.mutate({ allowAnonymous: e.currentTarget.checked })}
               />
+            </Row>
+            <Row
+              name="Safety"
+              about={waiting > 0n ? `${plural(waiting, 'reported link')} to look at.` : 'Reported links, and the sites links may lead to.'}
+            >
+              <Button component={To} to="/app/safety" variant="default">
+                {waiting > 0n ? 'Review reports' : 'Open safety'}
+              </Button>
             </Row>
             <Row name="Database" about={<span className="code">{s.folder}</span>}>
               {s.freeBytes > 0n && <span className="text-mut">{size(s.freeBytes)} free</span>}
@@ -231,7 +239,7 @@ export function Settings() {
         </Row>
         {changing && <ChangePassword email={account.data?.email} close={() => setChanging(false)} />}
       </Section>
-      {account.data?.isAdmin && <Server />}
+      {account.data?.isAdmin && <Server waiting={account.data.waitingReports} />}
     </Page>
   );
 }

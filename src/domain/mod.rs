@@ -4,6 +4,7 @@
 mod account;
 mod hook;
 mod link;
+mod safety;
 mod server;
 mod site;
 mod stats;
@@ -12,6 +13,7 @@ mod target_url;
 pub use account::*;
 pub use hook::*;
 pub use link::*;
+pub use safety::*;
 pub use server::*;
 pub use site::*;
 pub use stats::*;

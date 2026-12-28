@@ -10,6 +10,11 @@ use crate::domain::Site;
 use crate::http::client::Trust;
 use crate::usecase::Fixed;
 
+/// The list of phishing sites used when nobody names another: MIT
+/// licensed, and changed many times a day.
+const PHISHING_LIST: &str =
+    "https://raw.githubusercontent.com/phishdestroy/destroylist/main/list.txt";
+
 /// The configuration.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -31,6 +36,8 @@ pub struct Config {
     pub geoip: Option<PathBuf>,
     /// A file of bad sites (`BLOCKLIST_FILE`).
     pub blocklist: Option<PathBuf>,
+    /// Lists of bad sites on the web (`BLOCKLIST_URL`).
+    pub blocklist_urls: Vec<String>,
     /// A Google Safe Browsing key (`SAFE_BROWSING_KEY`).
     pub safe_browsing: Option<String>,
     /// The DNS server to check domains with (`DNS_SERVER`); the system's
@@ -118,6 +125,21 @@ impl Config {
             }),
             geoip: var("GEOIP_DB").map(Into::into),
             blocklist: var("BLOCKLIST_FILE").map(Into::into),
+            blocklist_urls: match var("BLOCKLIST_URL").as_deref() {
+                Some("0") => Vec::new(),
+                list => list
+                    .unwrap_or(PHISHING_LIST)
+                    .split(',')
+                    .map(|u| {
+                        let u = u.trim();
+                        let ok = url::Url::parse(u)
+                            .is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
+                        ok.then(|| u.to_owned()).ok_or_else(|| {
+                            bad("BLOCKLIST_URL", "0, or web addresses with commas between")
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            },
             safe_browsing: var("SAFE_BROWSING_KEY"),
             dns: addr("DNS_SERVER", None)?,
             private_webhooks: flag("ALLOW_PRIVATE_WEBHOOKS")?.unwrap_or(false),
@@ -129,6 +151,12 @@ impl Config {
     #[must_use]
     pub fn database(&self) -> PathBuf {
         self.data.join("short.db")
+    }
+
+    /// The folder with copies of the lists of bad sites.
+    #[must_use]
+    pub fn lists(&self) -> PathBuf {
+        self.data.join("lists")
     }
 
     /// The folder of click history.
@@ -160,7 +188,11 @@ mod tests {
         let c = read(&[("BASE_URL", "https://Sho.rt/"), ("TRUST_PROXY", "1")]).unwrap();
         assert_eq!(c.site.short_url(&c.site.host, "x"), "https://sho.rt/x");
         assert_eq!(*c.trust_proxy, Trust::Peer);
+        assert_eq!(c.blocklist_urls, [PHISHING_LIST]);
+        let c = read(&[("BLOCKLIST_URL", "0")]).unwrap();
+        assert!(c.blocklist_urls.is_empty());
         for (k, v) in [
+            ("BLOCKLIST_URL", "list.txt"),
             ("BASE_URL", "sho.rt"),
             ("BASE_URL", "https://sho.rt/links"),
             ("LISTEN", "8080"),
