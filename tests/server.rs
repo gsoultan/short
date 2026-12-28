@@ -509,6 +509,50 @@ fn passwords() {
 }
 
 #[test]
+fn behind_cloudflare_and_other_proxies() {
+    let geo = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(geo.path(), geoip()).unwrap();
+    let geo = geo.path().to_str().unwrap();
+    let (id, us) = ("36.0.0.1", "200.0.0.1");
+    let edge = "172.70.1.2";
+    // Where a visitor is sent tells which address counted.
+    let went = |trust: &str, headers: &[(&str, &str)]| {
+        let s = Server::start(&[("TRUST_PROXY", trust), ("GEOIP_DB", geo)]);
+        let ann = s.sign_up("ann@example.com");
+        s.ok(
+            &ann,
+            "ShortenLink",
+            json!({"url": "https://main.example/", "alias": "where", "targets": {"items": [
+                {"url": "https://id.example/", "country": "ID"},
+                {"url": "https://us.example/", "country": "US"},
+            ]}}),
+        );
+        s.visit("/where", headers).location().to_owned()
+    };
+    let (to_id, to_us) = ("https://id.example/", "https://us.example/");
+
+    // cloudflared on this machine, for a visitor who sent a header too.
+    let tunnel = [
+        ("cf-connecting-ip", us),
+        ("x-forwarded-for", &format!("{id}, {us}")),
+    ];
+    for trust in ["1", "127.0.0.1", "127.0.0.1,cloudflare"] {
+        assert_eq!(went(trust, &tunnel), to_us, "{trust}");
+    }
+    // Cloudflare, then a proxy that says only who connected to it.
+    let chain = [("cf-connecting-ip", us), ("x-forwarded-for", edge)];
+    assert_eq!(went("127.0.0.1,cloudflare", &chain), to_us);
+    // The same headers from someone who went around Cloudflare.
+    let around = [("cf-connecting-ip", us), ("x-forwarded-for", id)];
+    assert_eq!(went("127.0.0.1,cloudflare", &around), to_id);
+    // Two headers are one list.
+    let two = [("x-forwarded-for", id), ("x-forwarded-for", us)];
+    assert_eq!(went("127.0.0.1", &two), to_us);
+    // From an address that is not on the list, nothing is believed.
+    assert_eq!(went("10.0.0.1,cloudflare", &tunnel), to_id);
+}
+
+#[test]
 fn clicks_and_targets() {
     let dir = tempfile::tempdir().unwrap();
     let geo = dir.path().join("geo.mmdb");

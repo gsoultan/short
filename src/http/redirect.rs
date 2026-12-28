@@ -12,8 +12,8 @@ use opentelemetry::metrics::Counter;
 use opentelemetry::{KeyValue, global};
 use woothee::parser::Parser;
 
+use super::client::{Trust, client_ip};
 use super::pages::{self, Problem};
-use super::session::client_ip;
 use crate::clicks_worker::ClickQueue;
 use crate::data::clicks::Click;
 use crate::data::geo::Geo;
@@ -37,8 +37,8 @@ pub struct Redirects {
     pub limits: Arc<Limits>,
     /// Password checks this core may do at once.
     pub hashing: Rc<Semaphore>,
-    /// Whether to believe `X-Forwarded-For`.
-    pub trust_proxy: bool,
+    /// Which proxies are believed about the visitor's address.
+    pub trust_proxy: Arc<Trust>,
     /// How visits end.
     pub outcomes: Counter<u64>,
 }
@@ -247,7 +247,7 @@ impl Redirects {
             Ok(link) => link,
             Err(page) => return page,
         };
-        let ip = client_ip(req, self.trust_proxy);
+        let ip = client_ip(req, &self.trust_proxy);
         if link.password_hash.is_some() {
             self.count("password");
             let locked = self.limits.is_locked(link.id, ip);
@@ -270,7 +270,7 @@ impl Redirects {
             Ok(link) => link,
             Err(page) => return page,
         };
-        let ip = client_ip(req, self.trust_proxy);
+        let ip = client_ip(req, &self.trust_proxy);
         let Some(hash) = link.password_hash.clone() else {
             return self.send(req, &link, ip, StatusCode::SEE_OTHER);
         };

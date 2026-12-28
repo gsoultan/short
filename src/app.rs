@@ -39,6 +39,11 @@ const HASHES: usize = 2;
 /// of their own.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How long an idle connection stays open: longer than proxies keep theirs
+/// (cloudflared 90 seconds, Caddy 2 minutes), so that none sends a request
+/// on a connection that is just closing, which the visitor sees as a 502.
+const KEEP_ALIVE: Duration = Duration::from_secs(150);
+
 /// Everything the cores share; one for the process.
 pub struct Shared {
     config: Config,
@@ -228,7 +233,7 @@ fn router(
     r.layer(kakarot_otel::http());
     let callers = Callers {
         core: shared.core.clone(),
-        trust_proxy: shared.config.trust_proxy,
+        trust_proxy: shared.config.trust_proxy.clone(),
     };
     r.layer(callers.rest());
 
@@ -282,7 +287,7 @@ fn router(
         geo: shared.geo.clone(),
         limits: shared.limits.clone(),
         hashing: hashing.clone(),
-        trust_proxy: shared.config.trust_proxy,
+        trust_proxy: shared.config.trust_proxy.clone(),
         outcomes: redirect::outcomes(),
     });
     let get = redirects.clone();
@@ -329,7 +334,7 @@ pub fn server(
     rpc.intercept(
         Callers {
             core: shared.core.clone(),
-            trust_proxy: shared.config.trust_proxy,
+            trust_proxy: shared.config.trust_proxy.clone(),
         }
         .rpc(),
     );
@@ -343,6 +348,7 @@ pub fn server(
     };
     let mut config = kinetio_http::Config::default();
     config.max_body_size = MAX_BODY;
+    config.keep_alive_timeout = KEEP_ALIVE;
     Ok(grpcx::Server::on(listener, service).config(config))
 }
 

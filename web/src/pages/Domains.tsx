@@ -134,7 +134,7 @@ function One({ domain: d, main }: { domain: Domain; main: string }) {
               </li>
             ))}
           </ul>
-          <p className="text-mut">HTTPS comes from the proxy in front of this server, such as Caddy. Add {d.host} there too.</p>
+          <p className="text-mut">HTTPS comes from the proxy in front of this server, such as Caddy or Cloudflare Tunnel. Add {d.host} there too.</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
             <Button variant="ink" leftSection={<Icon name="again" />} loading={check.isPending} onClick={() => check.mutate()}>
               {d.checkedAt ? 'Check again' : 'Check now'}

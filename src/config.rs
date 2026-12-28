@@ -2,10 +2,12 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use kakarot::{Code, Error, Result};
 
 use crate::domain::Site;
+use crate::http::client::Trust;
 
 /// The configuration.
 #[derive(Clone, Debug)]
@@ -18,8 +20,9 @@ pub struct Config {
     pub data: PathBuf,
     /// Threads that serve requests (`WORKERS`); all cores by default.
     pub workers: usize,
-    /// Whether a proxy in front sets `X-Forwarded-For` (`TRUST_PROXY`).
-    pub trust_proxy: bool,
+    /// Which proxies are believed about the visitor's address
+    /// (`TRUST_PROXY`).
+    pub trust_proxy: Arc<Trust>,
     /// A GeoIP country database (`GEOIP_DB`).
     pub geoip: Option<PathBuf>,
     /// A file of bad sites (`BLOCKLIST_FILE`).
@@ -101,7 +104,15 @@ impl Config {
             listen: addr("LISTEN", Some("0.0.0.0:8080"))?.ok_or_else(|| bad("LISTEN", "set"))?,
             data: var("DATA_DIR").unwrap_or_else(|| "data".to_owned()).into(),
             workers,
-            trust_proxy: flag("TRUST_PROXY", false)?,
+            trust_proxy: Arc::new(match var("TRUST_PROXY") {
+                None => Trust::Nobody,
+                Some(t) => Trust::parse(&t).ok_or_else(|| {
+                    bad(
+                        "TRUST_PROXY",
+                        "1, 0, or the addresses of your proxies, like 127.0.0.1,10.0.0.0/8,cloudflare",
+                    )
+                })?,
+            }),
             geoip: var("GEOIP_DB").map(Into::into),
             blocklist: var("BLOCKLIST_FILE").map(Into::into),
             safe_browsing: var("SAFE_BROWSING_KEY"),
@@ -145,13 +156,14 @@ mod tests {
         );
         let c = read(&[("BASE_URL", "https://Sho.rt/"), ("TRUST_PROXY", "1")]).unwrap();
         assert_eq!(c.site.short_url(&c.site.host, "x"), "https://sho.rt/x");
-        assert!(c.trust_proxy);
+        assert_eq!(*c.trust_proxy, Trust::Peer);
         for (k, v) in [
             ("BASE_URL", "sho.rt"),
             ("BASE_URL", "https://sho.rt/links"),
             ("LISTEN", "8080"),
             ("WORKERS", "0"),
             ("TRUST_PROXY", "maybe"),
+            ("TRUST_PROXY", "0.0.0.0/0"),
         ] {
             assert!(
                 read(&[(k, v)]).unwrap_err().message.starts_with(k),

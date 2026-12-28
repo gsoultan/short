@@ -24,7 +24,7 @@ docker run -d --name short -p 127.0.0.1:8080:8080 -v short:/data \
   -e BASE_URL=https://sho.rt -e TRUST_PROXY=1 short
 ```
 
-This is for a [proxy](#https-and-other-domains) on the same machine. With
+This is for a [proxy](#behind-a-proxy) on the same machine. With
 `TRUST_PROXY=1`, nobody else may reach the port: they could claim any address,
 and so get around the limits on sign-ins and passwords. To try it without a
 proxy, leave `TRUST_PROXY` out and use `BASE_URL=http://localhost:8080`.
@@ -52,7 +52,7 @@ changed under Settings, but not reset, since the server sends no email.
 | `LISTEN` | `0.0.0.0:8080` | Address and port to listen on. |
 | `DATA_DIR` | `data` (`/data` in the image) | The folder with everything. |
 | `WORKERS` | all cores | Threads that serve requests. |
-| `TRUST_PROXY` | `0` | `1` when a proxy in front sets `X-Forwarded-For`. The last address in it is the visitor. Set it only then: otherwise visitors can choose their own address. |
+| `TRUST_PROXY` | `0` | Which [proxies](#behind-a-proxy) to believe about a visitor's address: `1`, or a list like `127.0.0.1,cloudflare`. |
 | `ALLOW_ANONYMOUS` | `1` | Whether people without an account may shorten links. |
 | `ALLOW_SIGN_UP` | `1` | Whether people may make an account. Accounts made before keep working. |
 | `GEOIP_DB` | | A country database in MaxMind's format, such as [GeoLite2 Country](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) or [DB-IP Lite](https://db-ip.com/db/download/ip-to-country-lite). Without one, countries are unknown and rules with a country never fit. |
@@ -62,12 +62,86 @@ changed under Settings, but not reset, since the server sends no email.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | Where to send metrics and traces, with OTLP over HTTP. |
 | `ALLOW_PRIVATE_WEBHOOKS` | `0` | `1` lets webhooks reach private addresses. For development. |
 
-### HTTPS and other domains
+### Behind a proxy
 
-Put a proxy in front for HTTPS. It must pass on the `Host` header, which
-says whose link it is; a name that is neither the main domain nor a verified
-one has no links. With [Caddy](https://caddyserver.com), which
-gets a certificate for each domain people connect in the app:
+Put a proxy in front for HTTPS, and set `BASE_URL` to the `https://` address
+people use. The proxy must pass on:
+
+- `Host`, which says whose link it is. A name that is neither the main domain
+  nor a verified one has no links.
+- `X-Forwarded-For`, with the visitor's address at the end. `TRUST_PROXY` says
+  whether to believe it. Limits on sign-ins and passwords, countries and
+  visitor counts all depend on it: without it, everyone shares the proxy's
+  address, and one visitor's wrong passwords lock out all. The server says so
+  in its log when it sees the header and may not use it.
+
+| In front | `TRUST_PROXY` |
+| --- | --- |
+| One proxy or tunnel, and nothing else can reach the port | `1` |
+| The same, but others can reach the port | the proxy's address, like `127.0.0.1` |
+| Several proxies in a row | all their addresses or networks, like `127.0.0.1,10.0.0.0/24` |
+| Cloudflare, then a proxy on this machine | `127.0.0.1,cloudflare` |
+| Cloudflare, straight to this server | `cloudflare` |
+
+List only proxies: whoever is on the list can claim any address. `cloudflare`
+stands for [Cloudflare's networks](https://www.cloudflare.com/ips/), and
+takes the visitor from `CF-Connecting-IP`. Without a tunnel, also let only
+your own Cloudflare zone reach the server, with [Authenticated Origin
+Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/)
+on the proxy: other Cloudflare customers use the same networks.
+
+#### Cloudflare Tunnel
+
+No open port, and no certificate to look after. Make a tunnel in
+Cloudflare's dashboard, give it the hostname `sho.rt` with the service
+`http://short:8080`, and run this with its token in `TUNNEL_TOKEN`:
+
+```yaml
+services:
+  short:
+    build: .
+    restart: unless-stopped
+    environment:
+      BASE_URL: https://sho.rt
+      TRUST_PROXY: "1" # only the tunnel can reach the port
+    volumes: [short:/data]
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+volumes:
+  short:
+```
+
+Without Docker, the service is `http://localhost:8080`; set
+`LISTEN=127.0.0.1:8080` and `TRUST_PROXY=1`.
+
+- Leave the tunnel's *HTTP Host Header* setting empty.
+- For another domain, add it as a hostname of the same tunnel. It has to be in
+  the same Cloudflare account. The app still wants its TXT record, but not
+  its CNAME: the tunnel makes its own.
+- Make no cache rule that caches everything: visits answered by Cloudflare are
+  not counted.
+- gRPC [does not work](https://developers.cloudflare.com/cloudflare-one/faq/cloudflare-tunnels-faq/)
+  through a tunnel's public hostname. The app, REST and Connect do.
+
+#### nginx
+
+```nginx
+location / {
+	proxy_pass http://127.0.0.1:8080;
+	proxy_set_header Host $http_host;
+	proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+	client_max_body_size 2m; # for large imports
+}
+```
+
+#### Caddy
+
+[Caddy](https://caddyserver.com) sends both headers by itself, and gets a
+certificate for each domain people connect in the app:
 
 ```
 {
