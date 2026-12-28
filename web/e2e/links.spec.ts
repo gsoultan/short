@@ -8,7 +8,7 @@ test('the front page shortens a link without an account', async ({ page, stack }
   await expect(page.getByLabel('Long URL')).toBeFocused();
   await page.getByLabel('Long URL').fill('https://unsafe.example/x');
   await page.getByRole('button', { name: 'Shorten' }).click();
-  await expect(page.getByText('reported as unsafe')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('That address was reported as unsafe, so it can’t be shortened.');
   await page.getByLabel('Long URL').fill('example.com/hello');
   await page.getByLabel(/Custom alias/).fill('front-page');
   await page.getByRole('button', { name: 'Shorten' }).click();
