@@ -2,7 +2,6 @@
 //! rest.
 
 use std::cell::RefCell;
-use std::net::{IpAddr, Ipv4Addr};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -11,6 +10,7 @@ use kakarot::httpx::Layer;
 use kakarot::{Code, Ctx, Error, Middleware, Next, Op, Result, auth};
 use kinetio_http::{Method, Request};
 
+use super::client::{Trust, client_ip};
 use crate::domain::User;
 use crate::service::{Call, Session};
 use crate::usecase::{self, Core, SESSION_SECS};
@@ -20,30 +20,8 @@ use crate::usecase::{self, Core, SESSION_SECS};
 pub struct Callers {
     /// What the usecases work with.
     pub core: Arc<Core>,
-    /// Whether to believe `X-Forwarded-For`.
-    pub trust_proxy: bool,
-}
-
-/// The caller's address.
-#[must_use]
-pub fn client_ip(req: &Request<'_>, trust_proxy: bool) -> IpAddr {
-    let forwarded = || {
-        // The proxy adds the address it saw at the end; anything before
-        // it came from the caller, who may lie.
-        let named = |h: &kinetio_http::Header<'_>| h.name.eq_ignore_ascii_case("x-forwarded-for");
-        let last = req.headers().iter().filter(named).last()?;
-        std::str::from_utf8(last.value)
-            .ok()?
-            .rsplit(',')
-            .next()?
-            .trim()
-            .parse()
-            .ok()
-    };
-    let ip: Option<IpAddr> = if trust_proxy { forwarded() } else { None };
-    ip.or_else(|| req.peer().map(|p| p.ip()))
-        .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
-        .to_canonical()
+    /// Which proxies are believed about the caller's address.
+    pub trust_proxy: Arc<Trust>,
 }
 
 fn cookie_name(https: bool) -> &'static str {
@@ -96,7 +74,7 @@ impl Callers {
                 return Ok(ctx);
             }
             let ctx = ctx.with_value(Call {
-                ip: client_ip(req, me.trust_proxy),
+                ip: client_ip(req, &me.trust_proxy),
                 token: None,
                 is_rest: true,
                 by_key: true,
@@ -116,7 +94,7 @@ impl Callers {
         Interceptor::new(async move |ctx: Ctx, req: &Request<'_>| {
             let token = cookie(req, cookie_name(me.core.site.https)).filter(|_| is_ours(req));
             let mut call = Call {
-                ip: client_ip(req, me.trust_proxy),
+                ip: client_ip(req, &me.trust_proxy),
                 token: token.map(str::to_owned),
                 is_rest: false,
                 by_key: bearer(req).is_some(),
