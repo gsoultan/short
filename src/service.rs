@@ -1,0 +1,442 @@
+//! The API: one contract, from which the browser's Connect calls, gRPC
+//! and the REST API are all generated.
+
+use std::cell::RefCell;
+use std::net::IpAddr;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use kakarot::{Code, Ctx, Error, Result, auth};
+use kinetio::sync::Semaphore;
+
+use crate::domain::{
+    Account, AddDomain, ApiKeys, CheckDomain, CreateApiKey, CreateWebhook, CreatedApiKey,
+    CreatedWebhook, DeleteLink, DeleteWebhook, Deliveries, Domain, Domains, Done, GetAccount,
+    GetLink, GetOverview, GetQrCode, GetSite, GetStats, ImportLinks, Imported, Link, LinkPage,
+    ListApiKeys, ListDeliveries, ListDomains, ListLinks, ListWebhooks, Overview, QrCode,
+    RemoveDomain, RestoreApiKey, RestoreLink, RestoreWebhook, RetryDelivery, RevokeApiKey,
+    ShortenLink, SignIn, SignOut, SignUp, SiteInfo, Stats, TestWebhook, UpdateLink, UpdateSettings,
+    User, Webhooks,
+};
+use crate::limits::Limits;
+use crate::usecase::{self, Core};
+use crate::webhooks::Waker;
+
+/// The contract.
+#[kakarot::service("short")]
+pub trait ShortService {
+    /// What the app needs to know before anyone signs in.
+    #[grpc]
+    async fn get_site(&self, ctx: Ctx, input: GetSite) -> Result<SiteInfo>;
+
+    /// Create an account and sign in.
+    #[grpc]
+    async fn sign_up(&self, ctx: Ctx, input: SignUp) -> Result<Account>;
+    /// Sign in.
+    #[grpc]
+    async fn sign_in(&self, ctx: Ctx, input: SignIn) -> Result<Account>;
+    /// Sign out.
+    #[grpc]
+    async fn sign_out(&self, ctx: Ctx, input: SignOut) -> Result<Done>;
+    /// Read the signed-in account.
+    #[grpc]
+    async fn get_account(&self, ctx: Ctx, input: GetAccount) -> Result<Account>;
+    /// Change the account's settings.
+    #[grpc]
+    async fn update_settings(&self, ctx: Ctx, input: UpdateSettings) -> Result<Account>;
+
+    /// Make a short link.
+    #[http("POST /api/v1/links")]
+    #[grpc]
+    async fn shorten_link(&self, ctx: Ctx, input: ShortenLink) -> Result<Link>;
+    /// List your links, newest or most clicked first.
+    #[http("GET /api/v1/links")]
+    #[grpc]
+    async fn list_links(&self, ctx: Ctx, input: ListLinks) -> Result<LinkPage>;
+    /// Read a link.
+    #[http("GET /api/v1/links/{id}")]
+    #[grpc]
+    async fn get_link(&self, ctx: Ctx, input: GetLink) -> Result<Link>;
+    /// Change a link. Only the fields that are sent change.
+    #[http("PATCH /api/v1/links/{id}")]
+    #[grpc]
+    async fn update_link(&self, ctx: Ctx, input: UpdateLink) -> Result<Link>;
+    /// Delete a link.
+    #[http("DELETE /api/v1/links/{id}")]
+    #[grpc]
+    async fn delete_link(&self, ctx: Ctx, input: DeleteLink) -> Result<Done>;
+    /// Bring back a link deleted less than a day ago.
+    #[grpc]
+    async fn restore_link(&self, ctx: Ctx, input: RestoreLink) -> Result<Done>;
+    /// Make up to 200 links at once.
+    #[http("POST /api/v1/links/import")]
+    #[grpc]
+    async fn import_links(&self, ctx: Ctx, input: ImportLinks) -> Result<Imported>;
+    /// Read a link's clicks.
+    #[http("GET /api/v1/links/{id}/stats")]
+    #[grpc]
+    async fn get_stats(&self, ctx: Ctx, input: GetStats) -> Result<Stats>;
+    /// Read the numbers above the list of links.
+    #[grpc]
+    async fn get_overview(&self, ctx: Ctx, input: GetOverview) -> Result<Overview>;
+    /// Draw a short link's QR code.
+    #[http("GET /api/v1/qr")]
+    #[grpc]
+    async fn get_qr_code(&self, ctx: Ctx, input: GetQrCode) -> Result<QrCode>;
+
+    /// List the account's API keys.
+    #[grpc]
+    async fn list_api_keys(&self, ctx: Ctx, input: ListApiKeys) -> Result<ApiKeys>;
+    /// Make an API key.
+    #[grpc]
+    async fn create_api_key(&self, ctx: Ctx, input: CreateApiKey) -> Result<CreatedApiKey>;
+    /// Turn an API key off.
+    #[grpc]
+    async fn revoke_api_key(&self, ctx: Ctx, input: RevokeApiKey) -> Result<Done>;
+    /// Turn an API key back on.
+    #[grpc]
+    async fn restore_api_key(&self, ctx: Ctx, input: RestoreApiKey) -> Result<Done>;
+
+    /// List the account's domains.
+    #[grpc]
+    async fn list_domains(&self, ctx: Ctx, input: ListDomains) -> Result<Domains>;
+    /// Add a domain.
+    #[grpc]
+    async fn add_domain(&self, ctx: Ctx, input: AddDomain) -> Result<Domain>;
+    /// Look for a domain's DNS record.
+    #[grpc]
+    async fn check_domain(&self, ctx: Ctx, input: CheckDomain) -> Result<Domain>;
+    /// Remove a domain.
+    #[grpc]
+    async fn remove_domain(&self, ctx: Ctx, input: RemoveDomain) -> Result<Done>;
+
+    /// List the account's webhooks.
+    #[grpc]
+    async fn list_webhooks(&self, ctx: Ctx, input: ListWebhooks) -> Result<Webhooks>;
+    /// Add a webhook.
+    #[grpc]
+    async fn create_webhook(&self, ctx: Ctx, input: CreateWebhook) -> Result<CreatedWebhook>;
+    /// Turn a webhook off.
+    #[grpc]
+    async fn delete_webhook(&self, ctx: Ctx, input: DeleteWebhook) -> Result<Done>;
+    /// Turn a webhook back on.
+    #[grpc]
+    async fn restore_webhook(&self, ctx: Ctx, input: RestoreWebhook) -> Result<Done>;
+    /// List what was sent lately.
+    #[grpc]
+    async fn list_deliveries(&self, ctx: Ctx, input: ListDeliveries) -> Result<Deliveries>;
+    /// Send a test message.
+    #[grpc]
+    async fn test_webhook(&self, ctx: Ctx, input: TestWebhook) -> Result<Done>;
+    /// Send a failed message again.
+    #[grpc]
+    async fn retry_delivery(&self, ctx: Ctx, input: RetryDelivery) -> Result<Done>;
+}
+
+/// What a call may do to the caller's session cookie.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Session {
+    /// Set it to this token.
+    Start(String),
+    /// Remove it.
+    End,
+}
+
+/// What the transports know about a call, carried in the context.
+#[derive(Debug)]
+pub struct Call {
+    /// Where it came from.
+    pub ip: IpAddr,
+    /// The session token it brought.
+    pub token: Option<String>,
+    /// Whether it came through the REST API, which always needs a key.
+    pub is_rest: bool,
+    /// What to do with the session cookie in the answer.
+    pub session: RefCell<Option<Session>>,
+}
+
+fn call(ctx: &Ctx) -> Result<&Call> {
+    ctx.value::<Call>()
+        .ok_or_else(|| Error::internal_msg("the call has no Call"))
+}
+
+fn user(ctx: &Ctx) -> Result<User> {
+    let user = auth::from::<User>(ctx).cloned();
+    user.ok_or_else(|| {
+        let m = match call(ctx) {
+            Ok(c) if c.is_rest => "Send an API key as \"Authorization: Bearer sk_\u{2026}\".",
+            _ => "Sign in to do that.",
+        };
+        Error::new(Code::UNAUTHORIZED, m)
+    })
+}
+
+/// The service: the usecases, each on a blocking thread.
+pub struct Short {
+    /// What the usecases work with.
+    pub core: Arc<Core>,
+    /// How often callers may do things.
+    pub limits: Arc<Limits>,
+    /// Whether countries are known, for the app.
+    pub knows_countries: bool,
+    /// Password hashes this core may compute at once. Each takes 19 MB
+    /// and most of a CPU for some milliseconds.
+    pub hashing: Rc<Semaphore>,
+    /// Wakes the thread that sends webhooks.
+    pub webhooks: Waker,
+}
+
+impl Short {
+    async fn run<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Core) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let core = self.core.clone();
+        kinetio::spawn_blocking(move || f(&core)).await
+    }
+
+    /// [`Short::run`] for work that hashes a password.
+    async fn run_hashing<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Core) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let _permit = self.hashing.acquire().await;
+        self.run(f).await
+    }
+
+    /// The caller, for a change that counts towards their limit.
+    fn changer(&self, ctx: &Ctx) -> Result<User> {
+        let user = user(ctx)?;
+        self.limits.change(user.id)?;
+        Ok(user)
+    }
+}
+
+fn start(ctx: &Ctx, token: String) -> Result<()> {
+    *call(ctx)?.session.borrow_mut() = Some(Session::Start(token));
+    Ok(())
+}
+
+impl ShortService for Short {
+    async fn get_site(&self, _: Ctx, _: GetSite) -> Result<SiteInfo> {
+        let site = &self.core.site;
+        Ok(SiteInfo {
+            host: site.host.clone(),
+            allow_anonymous: site.allow_anonymous,
+            knows_countries: self.knows_countries,
+        })
+    }
+
+    async fn sign_up(&self, ctx: Ctx, input: SignUp) -> Result<Account> {
+        self.limits.sign_up(call(&ctx)?.ip)?;
+        let (account, token) = self
+            .run_hashing(move |c| usecase::sign_up(c, &input))
+            .await?;
+        start(&ctx, token)?;
+        Ok(account)
+    }
+
+    async fn sign_in(&self, ctx: Ctx, input: SignIn) -> Result<Account> {
+        self.limits.sign_in(call(&ctx)?.ip)?;
+        let (account, token) = self
+            .run_hashing(move |c| usecase::sign_in(c, &input))
+            .await?;
+        start(&ctx, token)?;
+        Ok(account)
+    }
+
+    async fn sign_out(&self, ctx: Ctx, _: SignOut) -> Result<Done> {
+        let call = call(&ctx)?;
+        if let Some(token) = call.token.clone() {
+            self.run(move |c| usecase::sign_out(c, &token)).await?;
+        }
+        *call.session.borrow_mut() = Some(Session::End);
+        Ok(Done {})
+    }
+
+    async fn get_account(&self, ctx: Ctx, _: GetAccount) -> Result<Account> {
+        let user = user(&ctx)?;
+        self.run(move |c| usecase::get_account(c, &user)).await
+    }
+
+    async fn update_settings(&self, ctx: Ctx, input: UpdateSettings) -> Result<Account> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::update_settings(c, &user, &input))
+            .await
+    }
+
+    async fn shorten_link(&self, ctx: Ctx, input: ShortenLink) -> Result<Link> {
+        let call = call(&ctx)?;
+        let who = auth::from::<User>(&ctx).cloned();
+        if who.is_none() && (call.is_rest || !self.core.site.allow_anonymous) {
+            user(&ctx)?;
+        }
+        self.limits.create(who.as_ref().map(|u| u.id), call.ip, 1)?;
+        let hashes = input.password.as_ref().is_some_and(|p| !p.is_empty());
+        let work = move |c: &Core| usecase::shorten(c, who.as_ref(), input);
+        if hashes {
+            self.run_hashing(work).await
+        } else {
+            self.run(work).await
+        }
+    }
+
+    async fn list_links(&self, ctx: Ctx, input: ListLinks) -> Result<LinkPage> {
+        let user = user(&ctx)?;
+        self.run(move |c| usecase::list_links(c, &user, &input))
+            .await
+    }
+
+    async fn get_link(&self, ctx: Ctx, input: GetLink) -> Result<Link> {
+        let user = user(&ctx)?;
+        self.run(move |c| usecase::get_link(c, &user, input.id))
+            .await
+    }
+
+    async fn update_link(&self, ctx: Ctx, input: UpdateLink) -> Result<Link> {
+        let user = user(&ctx)?;
+        self.limits.create(Some(user.id), call(&ctx)?.ip, 1)?;
+        self.run_hashing(move |c| usecase::update_link(c, &user, input))
+            .await
+    }
+
+    async fn delete_link(&self, ctx: Ctx, input: DeleteLink) -> Result<Done> {
+        let user = user(&ctx)?;
+        self.run(move |c| usecase::set_deleted(c, &user, input.id, true))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn restore_link(&self, ctx: Ctx, input: RestoreLink) -> Result<Done> {
+        let user = user(&ctx)?;
+        self.run(move |c| usecase::set_deleted(c, &user, input.id, false))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn import_links(&self, ctx: Ctx, input: ImportLinks) -> Result<Imported> {
+        let user = user(&ctx)?;
+        self.limits
+            .create(Some(user.id), call(&ctx)?.ip, input.links.len().max(1))?;
+        self.run_hashing(move |c| usecase::import(c, &user, input))
+            .await
+    }
+
+    async fn get_stats(&self, ctx: Ctx, input: GetStats) -> Result<Stats> {
+        let user = user(&ctx)?;
+        self.run(move |c| usecase::stats(c, &user, &input)).await
+    }
+
+    async fn get_overview(&self, ctx: Ctx, _: GetOverview) -> Result<Overview> {
+        let user = user(&ctx)?;
+        self.run(move |c| usecase::overview(c, &user)).await
+    }
+
+    async fn get_qr_code(&self, _: Ctx, input: GetQrCode) -> Result<QrCode> {
+        self.run(move |c| usecase::qr_code(c, &input)).await
+    }
+
+    async fn list_api_keys(&self, ctx: Ctx, _: ListApiKeys) -> Result<ApiKeys> {
+        let user = user(&ctx)?;
+        let keys = self.run(move |c| usecase::list_keys(c, &user)).await?;
+        Ok(ApiKeys { keys })
+    }
+
+    async fn create_api_key(&self, ctx: Ctx, input: CreateApiKey) -> Result<CreatedApiKey> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::create_key(c, &user, &input))
+            .await
+    }
+
+    async fn revoke_api_key(&self, ctx: Ctx, input: RevokeApiKey) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::set_key_revoked(c, &user, input.id, true))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn restore_api_key(&self, ctx: Ctx, input: RestoreApiKey) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::set_key_revoked(c, &user, input.id, false))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn list_domains(&self, ctx: Ctx, _: ListDomains) -> Result<Domains> {
+        let user = user(&ctx)?;
+        let domains = self.run(move |c| usecase::list_domains(c, &user)).await?;
+        Ok(Domains { domains })
+    }
+
+    async fn add_domain(&self, ctx: Ctx, input: AddDomain) -> Result<Domain> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::add_domain(c, &user, &input))
+            .await
+    }
+
+    async fn check_domain(&self, ctx: Ctx, input: CheckDomain) -> Result<Domain> {
+        let user = user(&ctx)?;
+        self.limits.outside(user.id)?;
+        self.run(move |c| usecase::check_domain(c, &user, input.id))
+            .await
+    }
+
+    async fn remove_domain(&self, ctx: Ctx, input: RemoveDomain) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::remove_domain(c, &user, input.id))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn list_webhooks(&self, ctx: Ctx, _: ListWebhooks) -> Result<Webhooks> {
+        let user = user(&ctx)?;
+        let webhooks = self.run(move |c| usecase::list_hooks(c, &user)).await?;
+        Ok(Webhooks { webhooks })
+    }
+
+    async fn create_webhook(&self, ctx: Ctx, input: CreateWebhook) -> Result<CreatedWebhook> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::create_hook(c, &user, &input))
+            .await
+    }
+
+    async fn delete_webhook(&self, ctx: Ctx, input: DeleteWebhook) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::set_hook_off(c, &user, input.id, true))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn restore_webhook(&self, ctx: Ctx, input: RestoreWebhook) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::set_hook_off(c, &user, input.id, false))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn list_deliveries(&self, ctx: Ctx, _: ListDeliveries) -> Result<Deliveries> {
+        let user = user(&ctx)?;
+        let deliveries = self
+            .run(move |c| usecase::list_deliveries(c, &user))
+            .await?;
+        Ok(Deliveries { deliveries })
+    }
+
+    async fn test_webhook(&self, ctx: Ctx, input: TestWebhook) -> Result<Done> {
+        let user = user(&ctx)?;
+        self.limits.outside(user.id)?;
+        self.run(move |c| usecase::test_hook(c, &user, input.webhook_id))
+            .await?;
+        self.webhooks.wake();
+        Ok(Done {})
+    }
+
+    async fn retry_delivery(&self, ctx: Ctx, input: RetryDelivery) -> Result<Done> {
+        let user = user(&ctx)?;
+        self.limits.outside(user.id)?;
+        self.run(move |c| usecase::retry_delivery(c, &user, input.id))
+            .await?;
+        self.webhooks.wake();
+        Ok(Done {})
+    }
+}

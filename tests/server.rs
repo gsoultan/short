@@ -1,0 +1,997 @@
+//! Every feature, against the real server.
+
+mod support;
+
+use std::collections::HashSet;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use support::*;
+
+const DAY: i64 = 86_400;
+
+#[test]
+fn accounts() {
+    let s = Server::start(&[]);
+    let made = s.rpc(
+        "",
+        "SignUp",
+        json!({"email": "ann@example.com", "password": "correct horse"}),
+    );
+    let set = &made.headers["set-cookie"];
+    assert!(
+        set.contains("HttpOnly") && set.contains("SameSite=Lax") && !set.contains("Secure"),
+        "{set}"
+    );
+    let ann = cookie(&made);
+    assert_eq!(
+        made.json(),
+        json!({"email": "ann@example.com", "retentionDays": 365})
+    );
+
+    let twice = s.rpc(
+        "",
+        "SignUp",
+        json!({"email": "Ann@Example.com", "password": "correct horse"}),
+    );
+    assert_eq!(twice.status, 409, "{twice:?}");
+    assert_eq!(
+        s.rpc("", "SignUp", json!({"email": "x", "password": "y"}))
+            .status,
+        400
+    );
+
+    let wrong = s.rpc(
+        "",
+        "SignIn",
+        json!({"email": "ann@example.com", "password": "wrong"}),
+    );
+    let nobody = s.rpc(
+        "",
+        "SignIn",
+        json!({"email": "bob@example.com", "password": "wrong"}),
+    );
+    assert_eq!(
+        (wrong.status, &wrong.json()["message"]),
+        (401, &nobody.json()["message"])
+    );
+    let again = s.rpc(
+        "",
+        "SignIn",
+        json!({"email": "ANN@example.com", "password": "correct horse"}),
+    );
+    assert_eq!(again.status, 200);
+
+    assert_eq!(s.rpc("", "GetAccount", json!({})).status, 401);
+    assert_eq!(
+        s.rpc("short_session=forged", "GetAccount", json!({}))
+            .status,
+        401
+    );
+    let changed = s.ok(&ann, "UpdateSettings", json!({"retentionDays": 90}));
+    assert_eq!(changed["retentionDays"], 90);
+    assert_eq!(
+        s.rpc(&ann, "UpdateSettings", json!({"retentionDays": 1}))
+            .status,
+        400
+    );
+
+    // Another site may not use the visitor's session, by POST or GET.
+    let url = s.url("/short.ShortService/GetAccount");
+    let post = s
+        .agent
+        .post(&url)
+        .header("cookie", &ann)
+        .header("content-type", "application/json");
+    assert_eq!(
+        read(post.header("sec-fetch-site", "cross-site").send("{}")).status,
+        401
+    );
+    let get = s
+        .agent
+        .get(format!("{url}?connect=v1&encoding=json&message=%7B%7D"));
+    assert_ne!(read(get.header("cookie", &ann).call()).status, 200);
+    // Nor does the REST API take it.
+    assert_eq!(
+        read(
+            s.agent
+                .get(s.url("/api/v1/links"))
+                .header("cookie", &ann)
+                .call()
+        )
+        .status,
+        401
+    );
+
+    let out = s.rpc(&ann, "SignOut", json!({}));
+    assert!(out.headers["set-cookie"].contains("Max-Age=0"));
+    assert_eq!(s.rpc(&ann, "GetAccount", json!({})).status, 401);
+    assert_eq!(
+        s.ok(&cookie(&again), "GetAccount", json!({}))["email"],
+        "ann@example.com"
+    );
+}
+
+#[test]
+fn links() {
+    let s = Server::start(&[]);
+    let (ann, bob) = (s.sign_up("ann@example.com"), s.sign_up("bob@example.com"));
+
+    let random = s.shorten(&ann, "example.com/a?b=c", "");
+    let code = random["code"].as_str().unwrap();
+    assert_eq!(code.len(), 7);
+    assert_eq!(random["shortUrl"], s.url(&format!("/{code}")));
+    let go = s.visit(&format!("/{code}"), &[]);
+    assert_eq!(
+        (go.status, go.location()),
+        (302, "https://example.com/a?b=c")
+    );
+    assert_eq!(go.headers["cache-control"], "no-store");
+
+    // A code remembered as missing works as soon as it is made.
+    assert_eq!(s.visit("/launch", &[]).status, 404);
+    let launch = s.shorten(&ann, "https://example.com/one", "launch");
+    assert_eq!(
+        s.visit("/launch", &[]).location(),
+        "https://example.com/one"
+    );
+    assert_eq!(
+        s.visit("/Launch", &[]).status,
+        404,
+        "codes are case-sensitive"
+    );
+
+    let refused = |body: Value| {
+        let a = s.rpc(&ann, "ShortenLink", body);
+        assert!(matches!(a.status, 400 | 409), "{a:?}");
+        a.json()["message"].as_str().unwrap().to_owned()
+    };
+    let host = s.host();
+    assert_eq!(
+        refused(json!({"url": "https://example.com", "alias": "launch"})),
+        format!("{host}/launch is taken. Try another name.")
+    );
+    assert!(
+        refused(json!({"url": "https://example.com", "alias": "app"})).contains("used by the app")
+    );
+    assert!(refused(json!({"url": "http://192.168.1.1/"})).contains("private network"));
+    assert!(refused(json!({"url": "https://example.com", "expiresAt": "1000"})).contains("future"));
+    assert!(
+        refused(json!({"url": "https://example.com", "host": "go.example.com"}))
+            .contains("one of your domains")
+    );
+
+    // An edit is seen at once, and only its owner can make it.
+    let id = &launch["id"];
+    for (method, body) in [
+        (
+            "UpdateLink",
+            json!({"id": id, "url": "https://evil.example"}),
+        ),
+        ("DeleteLink", json!({"id": id})),
+        ("GetLink", json!({"id": id})),
+        ("GetStats", json!({"id": id})),
+        ("RestoreLink", json!({"id": id})),
+    ] {
+        assert_eq!(s.rpc(&bob, method, body.clone()).status, 404, "{method}");
+        assert_eq!(s.rpc("", method, body).status, 401, "{method}");
+    }
+    let edited = s.ok(
+        &ann,
+        "UpdateLink",
+        json!({"id": id, "url": "https://example.com/two"}),
+    );
+    assert_eq!(edited["url"], "https://example.com/two");
+    assert_eq!(
+        s.visit("/launch", &[]).location(),
+        "https://example.com/two"
+    );
+
+    // Delete, undo, delete, and use the name again.
+    s.ok(&ann, "DeleteLink", json!({"id": id}));
+    assert_eq!(s.visit("/launch", &[]).status, 404);
+    assert_eq!(
+        s.rpc(
+            &bob,
+            "ShortenLink",
+            json!({"url": "https://b.example", "alias": "launch"})
+        )
+        .status,
+        409
+    );
+    s.ok(&ann, "RestoreLink", json!({"id": id}));
+    assert_eq!(s.visit("/launch", &[]).status, 302);
+    s.ok(&ann, "DeleteLink", json!({"id": id}));
+    s.shorten(&ann, "https://example.com/three", "launch");
+    assert_eq!(
+        s.visit("/launch", &[]).location(),
+        "https://example.com/three"
+    );
+
+    // Expiry.
+    let soon = now() + 2;
+    let l = s.ok(
+        &ann,
+        "ShortenLink",
+        json!({"url": "https://example.com", "alias": "sale", "expiresAt": soon.to_string()}),
+    );
+    assert_eq!(
+        (s.visit("/sale", &[]).status, l["status"].as_str()),
+        (302, Some("active"))
+    );
+    eventually("the link ends", || s.visit("/sale", &[]).status == 410);
+    assert!(
+        s.visit("/sale", &[])
+            .text
+            .contains("This link stopped working on")
+    );
+    let l = s.ok(&ann, "UpdateLink", json!({"id": l["id"], "expiresAt": "0"}));
+    assert_eq!(
+        (s.visit("/sale", &[]).status, l["status"].as_str()),
+        (302, Some("active"))
+    );
+}
+
+fn now() -> i64 {
+    short::domain::now()
+}
+
+#[test]
+fn listing() {
+    let s = Server::start(&[]);
+    let ann = s.sign_up("ann@example.com");
+    let rows: Vec<Value> = (0..7)
+        .map(|i| json!({"url": format!("https://example.com/{i}"), "alias": format!("link-{i}")}))
+        .collect();
+    s.ok(&ann, "ImportLinks", json!({"links": rows}));
+    s.ok(
+        &ann,
+        "ShortenLink",
+        json!({"url": "https://other.example/100%_off", "expiresAt": (now() + 1).to_string()}),
+    );
+    for _ in 0..3 {
+        s.visit("/link-3", &[]);
+    }
+    s.visit("/link-5", &[]);
+    let list = |body: Value| s.ok(&ann, "ListLinks", body);
+    let codes = |page: &Value| -> Vec<String> {
+        page["links"].as_array().map_or(vec![], |l| {
+            l.iter()
+                .map(|l| l["code"].as_str().unwrap().to_owned())
+                .collect()
+        })
+    };
+    eventually("the clicks are counted", || {
+        codes(&list(json!({"sort": "clicks", "limit": 2}))) == ["link-3", "link-5"]
+    });
+    let top = list(json!({"sort": "clicks", "limit": 2}));
+    let recent: Vec<i64> = top["links"][0]["recent"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(int)
+        .collect();
+    assert_eq!((recent.len(), recent.iter().sum::<i64>()), (14, 3));
+
+    // Pages do not repeat or skip, in either order.
+    for sort in ["newest", "clicks"] {
+        let (mut seen, mut cursor) = (Vec::new(), String::new());
+        loop {
+            let page = list(json!({"sort": sort, "limit": 3, "cursor": cursor}));
+            seen.extend(codes(&page));
+            cursor = page["next"].as_str().unwrap_or_default().to_owned();
+            if cursor.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(
+            (seen.len(), seen.iter().collect::<HashSet<_>>().len()),
+            (8, 8),
+            "{sort}"
+        );
+    }
+    assert_eq!(codes(&list(json!({"query": "LINK-4"}))), ["link-4"]);
+    assert_eq!(
+        codes(&list(json!({"query": "%_"}))).len(),
+        1,
+        "no wildcards"
+    );
+    eventually("the link ends", || {
+        codes(&list(json!({"status": "expired"}))).len() == 1
+    });
+    assert_eq!(codes(&list(json!({"status": "active"}))).len(), 7);
+    assert_eq!(s.rpc(&ann, "ListLinks", json!({"cursor": "x"})).status, 400);
+
+    let o = s.ok(&ann, "GetOverview", json!({}));
+    assert_eq!((int(&o["links"]), int(&o["clicks30d"])), (8, 4));
+    assert_eq!(o["topLink"], format!("{}/link-3", s.host()));
+}
+
+#[test]
+fn passwords() {
+    let s = Server::start(&[("TRUST_PROXY", "1")]);
+    let ann = s.sign_up("ann@example.com");
+    let l = s.ok(
+        &ann,
+        "ShortenLink",
+        json!({"url": "https://example.com/doc", "alias": "secret", "password": "open me"}),
+    );
+    assert_eq!(l["hasPassword"], true);
+    let page = s.visit("/secret", &[]);
+    assert_eq!(page.status, 200);
+    assert!(
+        page.text.contains("This link has a password") && !page.text.contains("example.com/doc")
+    );
+    assert_eq!(s.unlock("/secret", "").status, 422);
+    let right = s.unlock("/secret", "open me");
+    assert_eq!(
+        (right.status, right.location()),
+        (303, "https://example.com/doc")
+    );
+    for _ in 0..4 {
+        assert_eq!(s.unlock("/secret", "nope").status, 403);
+    }
+    assert!(s.unlock("/secret", "nope").text.contains("15 minutes"));
+    assert_eq!(
+        s.unlock("/secret", "open me").status,
+        429,
+        "locked, even with the right one"
+    );
+    assert_eq!(s.visit("/secret", &[]).status, 429);
+    // Another visitor is not locked out. The address before the last is
+    // the visitor's own word.
+    let other = s
+        .agent
+        .post(s.url("/secret"))
+        .header("x-forwarded-for", "10.0.0.1, 203.0.113.9");
+    assert_eq!(read(other.send_form([("password", "open me")])).status, 303);
+
+    s.ok(&ann, "UpdateLink", json!({"id": l["id"], "password": ""}));
+    assert_eq!(s.visit("/secret", &[]).status, 302);
+}
+
+#[test]
+fn clicks_and_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    let geo = dir.path().join("geo.mmdb");
+    std::fs::write(&geo, geoip()).unwrap();
+    let mut s = Server::start(&[("TRUST_PROXY", "1"), ("GEOIP_DB", geo.to_str().unwrap())]);
+    assert_eq!(s.ok("", "GetSite", json!({}))["knowsCountries"], true);
+    let ann = s.sign_up("ann@example.com");
+    let l = s.ok(
+        &ann,
+        "ShortenLink",
+        json!({"url": "https://main.example/", "alias": "launch", "targets": {"items": [
+            {"url": "https://id-phone.example/", "country": "ID", "device": "phone"},
+            {"url": "https://id.example/", "country": "ID"},
+            {"url": "https://b.example/"},
+        ]}}),
+    );
+    let visit = |ip: &str, ua: &str| {
+        let a = s.visit(
+            "/launch",
+            &[
+                ("x-forwarded-for", ip),
+                ("user-agent", ua),
+                ("referer", "https://www.news.example/x"),
+            ],
+        );
+        a.location().to_owned()
+    };
+    assert_eq!(visit("36.0.0.1", PHONE), "https://id-phone.example/");
+    assert_eq!(visit("36.0.0.1", LAPTOP), "https://id.example/");
+    let mut sides = HashSet::new();
+    for i in 0..30 {
+        let ip = format!("200.0.0.{i}");
+        let first = visit(&ip, LAPTOP);
+        assert_eq!(
+            visit(&ip, LAPTOP),
+            first,
+            "the same visitor gets the same side"
+        );
+        sides.insert(first);
+    }
+    assert_eq!(
+        sides,
+        HashSet::from([
+            "https://main.example/".to_owned(),
+            "https://b.example/".to_owned()
+        ])
+    );
+
+    // None of these is a person visiting.
+    s.visit("/launch", &[("user-agent", "Googlebot/2.1")]);
+    s.visit(
+        "/launch",
+        &[("user-agent", LAPTOP), ("sec-purpose", "prefetch")],
+    );
+    assert_eq!(read(s.agent.head(s.url("/launch")).call()).status, 302);
+
+    let stats = |days: i32| s.ok(&ann, "GetStats", json!({"id": l["id"], "days": days}));
+    eventually("62 clicks are stored", || int(&stats(30)["clicks"]) == 62);
+    let st = stats(7);
+    assert_eq!(
+        (
+            int(&st["clicks"]),
+            int(&st["visitors"]),
+            st["days"].as_array().unwrap().len()
+        ),
+        (62, 32, 7)
+    );
+    let share = |list: &str, name: &str| {
+        let found = st[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["name"].as_str().unwrap_or("") == name);
+        found.map_or(0, |x| int(&x["clicks"]))
+    };
+    assert_eq!(
+        (share("countries", "US"), share("countries", "ID")),
+        (60, 2)
+    );
+    assert_eq!(
+        (share("devices", "computer"), share("devices", "phone")),
+        (61, 1)
+    );
+    assert_eq!(
+        (share("browsers", "Chrome"), share("browsers", "Safari")),
+        (61, 1)
+    );
+    assert_eq!(share("referrers", "news.example"), 62);
+    let targets = st["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 4);
+    assert_eq!(targets.iter().map(|t| int(&t["clicks"])).sum::<i64>(), 62);
+    assert_eq!(targets.iter().map(|t| int(&t["visitors"])).sum::<i64>(), 32);
+
+    // An edit keeps the ids of the targets that stay.
+    let kept = l["targets"][1].clone();
+    let l2 = s.ok(
+        &ann,
+        "UpdateLink",
+        json!({"id": l["id"], "targets": {"items": [kept]}}),
+    );
+    assert_eq!(l2["targets"][0]["id"], kept["id"]);
+    assert_eq!(l2["targets"].as_array().unwrap().len(), 1);
+
+    // Bad targets are refused like any address.
+    for t in [
+        json!({"url": "http://10.0.0.1/", "country": "ID"}),
+        json!({"url": "https://x.example/", "country": "Indonesia"}),
+        json!({"url": "https://x.example/", "weight": 0}),
+    ] {
+        let a = s.rpc(
+            &ann,
+            "UpdateLink",
+            json!({"id": l["id"], "targets": {"items": [t]}}),
+        );
+        assert_eq!(a.status, 400, "{a:?}");
+    }
+
+    // Clicks still waiting when the server stops are not lost.
+    s.visit("/launch", &[("user-agent", LAPTOP)]);
+    s.down();
+    s.up();
+    let l = s.ok(&ann, "GetLink", json!({"id": l["id"]}));
+    assert_eq!(int(&l["clicks"]), 63);
+    assert_eq!(
+        int(&s.ok(&ann, "GetStats", json!({"id": l["id"]}))["clicks"]),
+        63
+    );
+}
+
+#[test]
+fn import_and_qr() {
+    let s = Server::start(&[]);
+    let ann = s.sign_up("ann@example.com");
+    let rows = json!([
+        {"url": "https://example.com/1", "alias": "one"},
+        {"url": "http://192.168.1.20/menu"},
+        {"url": "https://example.com/2", "alias": "one"},
+        {"url": "https://example.com/3", "expiresAt": (now() + DAY).to_string()},
+    ]);
+    let done = s.ok(&ann, "ImportLinks", json!({"links": rows}));
+    let errors: Vec<bool> = done["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["error"].is_string())
+        .collect();
+    assert_eq!(errors, [false, true, true, false]);
+    assert_eq!(done["rows"][0]["shortUrl"], s.url("/one"));
+    let many = vec![json!({"url": "https://example.com"}); 201];
+    assert_eq!(
+        s.rpc(&ann, "ImportLinks", json!({"links": many})).status,
+        400
+    );
+
+    let qr = s.ok("", "GetQrCode", json!({"code": "one"}));
+    assert!(qr["svg"].as_str().unwrap().contains("<svg"));
+    assert_eq!(s.rpc("", "GetQrCode", json!({"code": "a/b"})).status, 400);
+    assert_eq!(
+        s.rpc(
+            "",
+            "GetQrCode",
+            json!({"code": "one", "host": "evil.example"})
+        )
+        .status,
+        400
+    );
+}
+
+#[test]
+fn rest_api() {
+    let s = Server::start(&[]);
+    let ann = s.sign_up("ann@example.com");
+    let made = s.ok(&ann, "CreateApiKey", json!({"name": "CI"}));
+    let key = made["secret"].as_str().unwrap();
+    assert!(key.starts_with("sk_") && key.starts_with(made["key"]["prefix"].as_str().unwrap()));
+
+    for bad in ["", "sk_wrong", "wrong"] {
+        assert_eq!(
+            s.rest(bad, "GET", "/api/v1/links", None).status,
+            401,
+            "{bad}"
+        );
+        let made = s.rest(
+            bad,
+            "POST",
+            "/api/v1/links",
+            Some(json!({"url": "https://example.com"})),
+        );
+        assert_eq!(made.status, 401, "{bad}");
+    }
+    let a = s.rest(
+        key,
+        "POST",
+        "/api/v1/links",
+        Some(json!({"url": "https://example.com", "alias": "api-link"})),
+    );
+    assert_eq!(a.status, 201, "{a:?}");
+    let l = a.json();
+    assert_eq!(l["short_url"], s.url("/api-link"));
+    let path = format!("/api/v1/links/{}", l["id"]);
+    let a = s.rest(key, "PATCH", &path, Some(json!({"url": "https://example.com/new", "targets": {"items": [{"url": "https://id.example", "country": "ID"}]}})));
+    assert_eq!(
+        (a.status, a.json()["url"].as_str()),
+        (200, Some("https://example.com/new")),
+        "{a:?}"
+    );
+    assert_eq!(
+        s.rest(key, "GET", &path, None).json()["targets"][0]["country"],
+        "ID"
+    );
+    let bad = s.rest(
+        key,
+        "POST",
+        "/api/v1/links",
+        Some(json!({"url": "ftp://example.com"})),
+    );
+    assert_eq!(
+        (bad.status, bad.json()["error"]["fields"]["url"].is_string()),
+        (400, true),
+        "{bad:?}"
+    );
+    let list = s.rest(key, "GET", "/api/v1/links?limit=10&query=api", None);
+    assert_eq!(list.json()["links"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        s.rest(key, "GET", &format!("{path}/stats?days=7"), None)
+            .json()["days"]
+            .as_array()
+            .unwrap()
+            .len(),
+        7
+    );
+    let a = s.rest(
+        key,
+        "POST",
+        "/api/v1/links/import",
+        Some(json!({"links": [{"url": "https://example.com/1"}]})),
+    );
+    assert_eq!(a.json()["rows"][0]["error"], "", "{a:?}");
+    assert_eq!(s.rest(key, "DELETE", &path, None).status, 200);
+    assert_eq!(s.rest(key, "GET", &path, None).status, 404);
+
+    let keys = s.ok(&ann, "ListApiKeys", json!({}));
+    assert!(int(&keys["keys"][0]["lastUsedAt"]) > 0);
+    assert!(!keys.to_string().contains(key));
+    let id = &made["key"]["id"];
+    s.ok(&ann, "RevokeApiKey", json!({"id": id}));
+    assert_eq!(s.rest(key, "GET", "/api/v1/links", None).status, 401);
+    s.ok(&ann, "RestoreApiKey", json!({"id": id}));
+    assert_eq!(s.rest(key, "GET", "/api/v1/links", None).status, 200);
+
+    let spec = s.visit("/api/openapi.json", &[]).json();
+    let create = &spec["paths"]["/api/v1/links"]["post"];
+    assert!(create.is_object(), "{spec}");
+    assert!(!spec.to_string().contains("SignIn"));
+}
+
+#[test]
+fn domains() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let s = Server::start(&[("DNS_SERVER", &dns(&records).to_string())]);
+    let (ann, bob) = (s.sign_up("ann@example.com"), s.sign_up("bob@example.com"));
+    let d = s.ok(
+        &ann,
+        "AddDomain",
+        json!({"host": "https://Go.Example.com/"}),
+    );
+    assert_eq!(
+        (d["host"].as_str(), d["recordName"].as_str()),
+        (Some("go.example.com"), Some("_short.go.example.com"))
+    );
+    for bad in ["localhost", "a b.com", "1.2.3.4", "go.example.com"] {
+        assert_eq!(
+            s.rpc(&ann, "AddDomain", json!({"host": bad})).status,
+            400,
+            "{bad}"
+        );
+    }
+    let check = |who: &str, d: &Value| s.ok(who, "CheckDomain", json!({"id": d["id"]}));
+    assert_eq!(check(&ann, &d)["problem"], "The TXT record is missing.");
+    records
+        .lock()
+        .unwrap()
+        .push("short-verify=wrong".to_owned());
+    assert_eq!(
+        check(&ann, &d)["problem"],
+        "The TXT record has another value."
+    );
+    assert_eq!(
+        s.visit("/api/tls-allowed?domain=go.example.com", &[])
+            .status,
+        404
+    );
+    let on_domain =
+        json!({"url": "https://example.com/theirs", "alias": "launch", "host": "go.example.com"});
+    assert_eq!(
+        s.rpc(&ann, "ShortenLink", on_domain.clone()).status,
+        400,
+        "not verified yet"
+    );
+
+    records
+        .lock()
+        .unwrap()
+        .push(d["recordValue"].as_str().unwrap().to_owned());
+    // Someone else's claim does not verify with this record.
+    let b = s.ok(&bob, "AddDomain", json!({"host": "go.example.com"}));
+    assert_ne!(b["recordValue"], d["recordValue"]);
+    assert_eq!(
+        check(&bob, &b)["problem"],
+        "The TXT record has another value."
+    );
+    assert_eq!(check(&ann, &d)["verified"], true);
+    assert_eq!(
+        s.visit("/api/tls-allowed?domain=go.example.com", &[])
+            .status,
+        200
+    );
+    records
+        .lock()
+        .unwrap()
+        .push(b["recordValue"].as_str().unwrap().to_owned());
+    assert_eq!(
+        check(&bob, &b)["problem"],
+        "Another account already uses this domain."
+    );
+
+    // The same ending is a different link on each domain.
+    s.shorten(&ann, "https://example.com/ours", "launch");
+    let l = s.ok(&ann, "ShortenLink", on_domain.clone());
+    assert_eq!(l["shortUrl"], "http://go.example.com/launch");
+    assert_eq!(
+        s.rpc(&bob, "ShortenLink", on_domain).status,
+        400,
+        "not bob's domain"
+    );
+    let at = |path: &str, host: &str| s.visit(path, &[("host", host)]);
+    assert_eq!(
+        at("/launch", "GO.example.com:443").location(),
+        "https://example.com/theirs"
+    );
+    assert_eq!(
+        at("/launch", &s.host()).location(),
+        "https://example.com/ours"
+    );
+    assert_eq!(
+        at("/launch", "unknown.example").location(),
+        "https://example.com/ours"
+    );
+    assert_eq!(at("/app", "go.example.com").status, 404);
+    // A link may not lead to another short link.
+    assert_eq!(
+        s.rpc(
+            &bob,
+            "ShortenLink",
+            json!({"url": "https://go.example.com/launch"})
+        )
+        .status,
+        400
+    );
+
+    assert_eq!(
+        s.rpc(&bob, "RemoveDomain", json!({"id": d["id"]})).status,
+        404
+    );
+    let used = s.rpc(&ann, "RemoveDomain", json!({"id": d["id"]}));
+    assert_eq!(
+        (used.status, used.json()["message"].as_str()),
+        (409, Some("1 link uses go.example.com. Delete it first."))
+    );
+    s.ok(&ann, "DeleteLink", json!({"id": l["id"]}));
+    s.ok(&ann, "RemoveDomain", json!({"id": d["id"]}));
+    assert_eq!(
+        at("/launch", "go.example.com").location(),
+        "https://example.com/ours"
+    );
+    // Undo adds it again, with the record that is still in DNS.
+    let d = s.ok(&ann, "AddDomain", json!({"host": "go.example.com"}));
+    assert_eq!(check(&ann, &d)["verified"], true);
+}
+
+#[test]
+fn webhooks() {
+    let s = Server::start(&[("ALLOW_PRIVATE_WEBHOOKS", "1")]);
+    let ann = s.sign_up("ann@example.com");
+    let ((good, got), (bad, _fails)) = (receiver(204), receiver(503));
+    let hook = s.ok(&ann, "CreateWebhook", json!({"url": good}));
+    let secret = hook["secret"].as_str().unwrap();
+    assert!(
+        !s.ok(&ann, "ListWebhooks", json!({}))
+            .to_string()
+            .contains(secret)
+    );
+    let failing = s.ok(&ann, "CreateWebhook", json!({"url": bad}));
+    assert_eq!(
+        s.rpc(&ann, "CreateWebhook", json!({"url": good})).status,
+        400,
+        "already there"
+    );
+
+    // The hundredth click is a milestone; the others are not.
+    let l = s.shorten(&ann, "https://example.com", "hot");
+    for _ in 0..100 {
+        s.visit("/hot", &[("user-agent", LAPTOP)]);
+    }
+    let (head, body) = got.recv_timeout(Duration::from_secs(10)).unwrap();
+    let message: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        (message["event"].as_str(), message["clicks"].as_i64()),
+        (Some("link.milestone"), Some(100))
+    );
+    assert_eq!(message["link"]["short_url"], l["shortUrl"]);
+    let signature = head
+        .lines()
+        .find_map(|l| l.strip_prefix("x-short-signature: "))
+        .unwrap();
+    let at: i64 = signature.split(',').next().unwrap()[2..].parse().unwrap();
+    assert_eq!(signature, short::usecase::sign(secret, at, &body));
+
+    let sent = || {
+        s.ok(&ann, "ListDeliveries", json!({}))["deliveries"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let statuses = || {
+        let mut v: Vec<String> = sent()
+            .iter()
+            .map(|d| d["status"].as_str().unwrap().to_owned())
+            .collect();
+        v.sort();
+        v
+    };
+    eventually("both were tried", || {
+        sent().iter().all(|d| int(&d["attempts"]) == 1)
+    });
+    assert_eq!(statuses(), ["delivered", "waiting"]);
+    let waiting = sent()
+        .into_iter()
+        .find(|d| d["status"] == "waiting")
+        .unwrap();
+    assert_eq!(
+        (waiting["error"].as_str(), int(&waiting["nextAt"]) > now()),
+        (Some("Error 503."), true)
+    );
+    let hooks = s.ok(&ann, "ListWebhooks", json!({}));
+    assert_eq!(
+        (
+            hooks["webhooks"][0]["failing"].as_bool(),
+            hooks["webhooks"][1]["failing"].as_bool()
+        ),
+        (Some(true), None)
+    );
+
+    // A test is tried once, and can be sent again by hand.
+    s.ok(
+        &ann,
+        "TestWebhook",
+        json!({"webhookId": failing["webhook"]["id"]}),
+    );
+    eventually("the test failed", || sent()[0]["status"] == "failed");
+    s.ok(&ann, "RetryDelivery", json!({"id": sent()[0]["id"]}));
+    assert_eq!(
+        s.rpc(&ann, "RetryDelivery", json!({"id": waiting["id"]}))
+            .status,
+        404,
+        "it is still being tried"
+    );
+    s.ok(
+        &ann,
+        "TestWebhook",
+        json!({"webhookId": hook["webhook"]["id"]}),
+    );
+    let (_, body) = got.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["event"],
+        "test"
+    );
+
+    let id = &hook["webhook"]["id"];
+    s.ok(&ann, "DeleteWebhook", json!({"id": id}));
+    assert_eq!(
+        s.rpc(&ann, "TestWebhook", json!({"webhookId": id})).status,
+        404
+    );
+    s.ok(&ann, "RestoreWebhook", json!({"id": id}));
+
+    let bob = s.sign_up("bob@example.com");
+    for method in ["TestWebhook", "DeleteWebhook", "RetryDelivery"] {
+        let a = s.rpc(&bob, method, json!({"id": id, "webhookId": id}));
+        assert!(matches!(a.status, 400 | 404), "{method}: {a:?}");
+    }
+}
+
+#[test]
+fn private_webhooks_are_refused() {
+    let s = Server::start(&[]);
+    let ann = s.sign_up("ann@example.com");
+    let (url, got) = receiver(200);
+    assert_eq!(
+        s.rpc(&ann, "CreateWebhook", json!({"url": url})).status,
+        400
+    );
+    // A public name that leads to a private address.
+    let port = url.rsplit(':').next().unwrap();
+    let sneaky = format!("http://localtest.me:{port}");
+    let hook = s.ok(&ann, "CreateWebhook", json!({"url": sneaky}));
+    s.ok(
+        &ann,
+        "TestWebhook",
+        json!({"webhookId": hook["webhook"]["id"]}),
+    );
+    eventually("the test failed", || {
+        s.ok(&ann, "ListDeliveries", json!({}))["deliveries"][0]["status"] == "failed"
+    });
+    assert!(got.try_recv().is_err());
+}
+
+#[test]
+fn blocklist() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("bad.txt");
+    std::fs::write(&list, "bad.example\n").unwrap();
+    let mut s = Server::start(&[("BLOCKLIST_FILE", list.to_str().unwrap())]);
+    let ann = s.sign_up("ann@example.com");
+    let refused = s.rpc(
+        &ann,
+        "ShortenLink",
+        json!({"url": "https://login.bad.example/"}),
+    );
+    assert!(
+        refused.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("reported"),
+        "{refused:?}"
+    );
+    s.shorten(&ann, "https://worse.example/", "gift");
+    assert_eq!(s.visit("/gift", &[]).status, 302);
+
+    // The list grows: links made before are blocked too.
+    s.down();
+    std::fs::write(&list, "bad.example\nworse.example\n").unwrap();
+    s.up();
+    eventually("the link is blocked", || {
+        s.visit("/gift", &[]).status == 403
+    });
+    let l = s.ok(&ann, "ListLinks", json!({"status": "blocked"}))["links"][0].clone();
+    assert_eq!(l["code"], "gift");
+    let l = s.ok(
+        &ann,
+        "UpdateLink",
+        json!({"id": l["id"], "url": "https://fine.example/"}),
+    );
+    assert_eq!(l["status"], "active");
+    assert_eq!(s.visit("/gift", &[]).location(), "https://fine.example/");
+}
+
+#[test]
+fn limits() {
+    let mut s = Server::start(&[]);
+    let make = |s: &Server| {
+        s.rpc("", "ShortenLink", json!({"url": "https://example.com"}))
+            .status
+    };
+    assert_eq!(
+        (0..10).map(|_| make(&s)).collect::<HashSet<_>>(),
+        HashSet::from([200])
+    );
+    assert_eq!(make(&s), 429);
+    let guess = || {
+        s.rpc(
+            "",
+            "SignIn",
+            json!({"email": "a@example.com", "password": "x"}),
+        )
+        .status
+    };
+    assert_eq!(
+        (0..10).map(|_| guess()).collect::<HashSet<_>>(),
+        HashSet::from([401])
+    );
+    assert_eq!(guess(), 429);
+    let more = s.rpc(
+        "",
+        "ShortenLink",
+        json!({"url": "https://example.com", "password": "x"}),
+    );
+    assert!(matches!(more.status, 401 | 429));
+
+    s.down();
+    s.set("ALLOW_ANONYMOUS", "0");
+    s.up();
+    assert_eq!(make(&s), 401);
+}
+
+#[test]
+fn backup() {
+    let mut s = Server::start(&[]);
+    let ann = s.sign_up("ann@example.com");
+    s.shorten(&ann, "https://example.com", "keep");
+    s.visit("/keep", &[("user-agent", LAPTOP)]);
+    let to = |name: &str| s.dir.path().join(name);
+    let run = |mut c: Command, to: &std::path::Path| {
+        let out = c.arg("backup").arg(to).output().unwrap();
+        (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    };
+    let (ok, said) = run(s.command(), &to("live"));
+    assert!(ok && said.contains("click history was left out"), "{said}");
+    assert!(to("live").join("short.db").exists() && !to("live").join("clicks").exists());
+    assert!(
+        !run(s.command(), &to("live")).0,
+        "a backup is never overwritten"
+    );
+    let (live, full) = (to("live"), to("full"));
+    s.down();
+    let (ok, said) = run(s.command(), &full);
+    assert!(ok && said.contains("Copied everything"), "{said}");
+
+    // Both can be started from.
+    s.set("DATA_DIR", full.to_str().unwrap());
+    s.up();
+    let l = s.ok(&ann, "ListLinks", json!({}))["links"][0].clone();
+    assert_eq!((l["code"].as_str(), int(&l["clicks"])), (Some("keep"), 1));
+    assert_eq!(
+        int(&s.ok(&ann, "GetStats", json!({"id": l["id"]}))["clicks"]),
+        1
+    );
+    s.down();
+    s.set("DATA_DIR", live.to_str().unwrap());
+    s.up();
+    assert_eq!(s.visit("/keep", &[]).status, 302);
+}
+
+#[test]
+fn mistakes_in_the_configuration_are_explained() {
+    let out = Command::new(env!("CARGO_BIN_EXE_short"))
+        .env("BASE_URL", "nonsense")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("BASE_URL must be"));
+}

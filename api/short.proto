@@ -1,0 +1,333 @@
+// The ShortService contract for gRPC clients. Written by `kakarot proto` from src/service.rs; edit
+// the Rust types and run it again.
+syntax = "proto3";
+
+package short;
+
+service ShortService {
+  rpc GetSite(.short.GetSite) returns (.short.SiteInfo);
+  rpc SignUp(.short.SignUp) returns (.short.Account);
+  rpc SignIn(.short.SignIn) returns (.short.Account);
+  rpc SignOut(.short.SignOut) returns (.short.Done);
+  rpc GetAccount(.short.GetAccount) returns (.short.Account);
+  rpc UpdateSettings(.short.UpdateSettings) returns (.short.Account);
+  rpc ShortenLink(.short.ShortenLink) returns (.short.Link);
+  rpc ListLinks(.short.ListLinks) returns (.short.LinkPage);
+  rpc GetLink(.short.GetLink) returns (.short.Link);
+  rpc UpdateLink(.short.UpdateLink) returns (.short.Link);
+  rpc DeleteLink(.short.DeleteLink) returns (.short.Done);
+  rpc RestoreLink(.short.RestoreLink) returns (.short.Done);
+  rpc ImportLinks(.short.ImportLinks) returns (.short.Imported);
+  rpc GetStats(.short.GetStats) returns (.short.Stats);
+  rpc GetOverview(.short.GetOverview) returns (.short.Overview);
+  rpc GetQrCode(.short.GetQrCode) returns (.short.QrCode);
+  rpc ListApiKeys(.short.ListApiKeys) returns (.short.ApiKeys);
+  rpc CreateApiKey(.short.CreateApiKey) returns (.short.CreatedApiKey);
+  rpc RevokeApiKey(.short.RevokeApiKey) returns (.short.Done);
+  rpc RestoreApiKey(.short.RestoreApiKey) returns (.short.Done);
+  rpc ListDomains(.short.ListDomains) returns (.short.Domains);
+  rpc AddDomain(.short.AddDomain) returns (.short.Domain);
+  rpc CheckDomain(.short.CheckDomain) returns (.short.Domain);
+  rpc RemoveDomain(.short.RemoveDomain) returns (.short.Done);
+  rpc ListWebhooks(.short.ListWebhooks) returns (.short.Webhooks);
+  rpc CreateWebhook(.short.CreateWebhook) returns (.short.CreatedWebhook);
+  rpc DeleteWebhook(.short.DeleteWebhook) returns (.short.Done);
+  rpc RestoreWebhook(.short.RestoreWebhook) returns (.short.Done);
+  rpc ListDeliveries(.short.ListDeliveries) returns (.short.Deliveries);
+  rpc TestWebhook(.short.TestWebhook) returns (.short.Done);
+  rpc RetryDelivery(.short.RetryDelivery) returns (.short.Done);
+}
+
+message Account {
+  string email = 1;
+  int32 retention_days = 2;
+}
+
+message AddDomain {
+  string host = 1;
+}
+
+message ApiKey {
+  int64 id = 1;
+  string name = 2;
+  string prefix = 3;
+  int64 last_used_at = 4;
+  int64 created_at = 5;
+}
+
+message ApiKeys {
+  repeated ApiKey keys = 1;
+}
+
+message CheckDomain {
+  int64 id = 1;
+}
+
+message CreateApiKey {
+  string name = 1;
+}
+
+message CreateWebhook {
+  string url = 1;
+}
+
+message CreatedApiKey {
+  optional ApiKey key = 1;
+  string secret = 2;
+}
+
+message CreatedWebhook {
+  optional Webhook webhook = 1;
+  string secret = 2;
+}
+
+message Day {
+  int64 start = 1;
+  int64 clicks = 2;
+}
+
+message DeleteLink {
+  int64 id = 1;
+}
+
+message DeleteWebhook {
+  int64 id = 1;
+}
+
+message Deliveries {
+  repeated Delivery deliveries = 1;
+}
+
+message Delivery {
+  int64 id = 1;
+  string link = 2;
+  int64 clicks = 3;
+  string status = 4;
+  int32 attempts = 5;
+  int32 response_status = 6;
+  string error = 7;
+  int64 created_at = 8;
+  int64 next_at = 9;
+  string url = 10;
+}
+
+message Domain {
+  int64 id = 1;
+  string host = 2;
+  bool verified = 3;
+  string record_name = 4;
+  string record_value = 5;
+  int64 links = 6;
+  int64 checked_at = 7;
+  string problem = 8;
+}
+
+message Domains {
+  repeated Domain domains = 1;
+}
+
+message Done {
+}
+
+message GetAccount {
+}
+
+message GetLink {
+  int64 id = 1;
+}
+
+message GetOverview {
+}
+
+message GetQrCode {
+  string code = 1;
+  string host = 2;
+}
+
+message GetSite {
+}
+
+message GetStats {
+  int64 id = 1;
+  int32 days = 2;
+}
+
+message ImportLinks {
+  repeated ShortenLink links = 1;
+}
+
+message Imported {
+  repeated ImportedRow rows = 1;
+}
+
+message ImportedRow {
+  string short_url = 1;
+  string error = 2;
+}
+
+message Link {
+  int64 id = 1;
+  string code = 2;
+  string host = 3;
+  string short_url = 4;
+  string url = 5;
+  string status = 6;
+  int64 clicks = 7;
+  int64 expires_at = 8;
+  bool has_password = 9;
+  int64 created_at = 10;
+  int32 weight = 11;
+  repeated Target targets = 12;
+  repeated int64 recent = 13;
+}
+
+message LinkPage {
+  repeated Link links = 1;
+  string next = 2;
+}
+
+message ListApiKeys {
+}
+
+message ListDeliveries {
+}
+
+message ListDomains {
+}
+
+message ListLinks {
+  string query = 1;
+  string status = 2;
+  string sort = 3;
+  string cursor = 4;
+  int32 limit = 5;
+}
+
+message ListWebhooks {
+}
+
+message Overview {
+  int64 links = 1;
+  int64 clicks_30d = 2;
+  string top_link = 3;
+  int64 blocked = 4;
+}
+
+message QrCode {
+  string svg = 1;
+}
+
+message RemoveDomain {
+  int64 id = 1;
+}
+
+message RestoreApiKey {
+  int64 id = 1;
+}
+
+message RestoreLink {
+  int64 id = 1;
+}
+
+message RestoreWebhook {
+  int64 id = 1;
+}
+
+message RetryDelivery {
+  int64 id = 1;
+}
+
+message RevokeApiKey {
+  int64 id = 1;
+}
+
+message Share {
+  string name = 1;
+  int64 clicks = 2;
+}
+
+message ShortenLink {
+  string url = 1;
+  optional string alias = 2;
+  optional string host = 3;
+  optional int64 expires_at = 4;
+  optional string password = 5;
+  optional int32 weight = 6;
+  optional TargetList targets = 7;
+}
+
+message SignIn {
+  string email = 1;
+  string password = 2;
+}
+
+message SignOut {
+}
+
+message SignUp {
+  string email = 1;
+  string password = 2;
+}
+
+message SiteInfo {
+  string host = 1;
+  bool allow_anonymous = 2;
+  bool knows_countries = 3;
+}
+
+message Stats {
+  int64 clicks = 1;
+  int64 visitors = 2;
+  repeated Day days = 3;
+  repeated Share referrers = 4;
+  repeated Share countries = 5;
+  repeated Share devices = 6;
+  repeated Share browsers = 7;
+  repeated TargetClicks targets = 8;
+}
+
+message Target {
+  optional int64 id = 1;
+  string url = 2;
+  optional string country = 3;
+  optional string device = 4;
+  optional int32 weight = 5;
+}
+
+message TargetClicks {
+  int64 target_id = 1;
+  int64 clicks = 2;
+  int64 visitors = 3;
+}
+
+message TargetList {
+  repeated Target items = 1;
+}
+
+message TestWebhook {
+  int64 webhook_id = 1;
+}
+
+message UpdateLink {
+  int64 id = 1;
+  optional string url = 2;
+  optional int64 expires_at = 3;
+  optional string password = 4;
+  optional int32 weight = 5;
+  optional TargetList targets = 6;
+}
+
+message UpdateSettings {
+  int32 retention_days = 1;
+}
+
+message Webhook {
+  int64 id = 1;
+  string url = 2;
+  bool failing = 3;
+  int64 created_at = 4;
+}
+
+message Webhooks {
+  repeated Webhook webhooks = 1;
+}

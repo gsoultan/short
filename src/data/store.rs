@@ -1,0 +1,880 @@
+//! The SQLite database: links, accounts, domains and webhooks.
+
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use kakarot::{Error, Result};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, Transaction, named_params, params};
+use rusqlite_migration::{M, Migrations};
+
+use crate::domain::{
+    Account, ApiKey, Delivery, Domain, MILESTONES, Overview, Target, User, Webhook,
+};
+use crate::usecase::ports::{
+    AccountRow, Accounts, Attempt, Domains, DueDelivery, Hooks, LinkFilter, LinkRow, Links,
+};
+use crate::usecase::undo_limit;
+
+const MIGRATIONS: &[M<'_>] = &[M::up(include_str!("../../migrations/001_init.sql"))];
+
+/// Readers kept open for reuse; more are opened when more are needed.
+const SPARE_READERS: usize = 8;
+
+/// Finished deliveries are kept this long, in seconds.
+const DELIVERY_SECS: i64 = 90 * 24 * 60 * 60;
+
+/// The database: one writer, since SQLite has one, and any number of
+/// readers beside it.
+pub struct Db {
+    path: std::path::PathBuf,
+    writer: Mutex<Connection>,
+    readers: Mutex<Vec<Connection>>,
+}
+
+fn sql(e: rusqlite::Error) -> Error {
+    Error::internal(e)
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    // A panic elsewhere cannot leave a connection half changed: its
+    // transaction was rolled back.
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn setup(conn: &Connection) -> rusqlite::Result<()> {
+    conn.busy_timeout(Duration::from_secs(5))?;
+    conn.set_prepared_statement_cache_capacity(64);
+    conn.pragma_update(None, "foreign_keys", true)?;
+    conn.pragma_update(None, "synchronous", "NORMAL")
+}
+
+impl Db {
+    /// Open the database at `path`, creating or upgrading it, with `host`
+    /// as the main short domain.
+    ///
+    /// # Errors
+    /// When the file cannot be used, or an account already verified
+    /// `host` as its own domain.
+    pub fn open(path: &Path, host: &str) -> Result<Db> {
+        let mut writer = Connection::open(path).map_err(sql)?;
+        writer
+            .pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
+            .map_err(sql)?;
+        setup(&writer).map_err(sql)?;
+        Migrations::from_slice(MIGRATIONS)
+            .to_latest(&mut writer)
+            .map_err(Error::internal)?;
+        writer
+            .execute(
+                "INSERT INTO domains (id, host, token, verified_at) VALUES (1, ?1, '', 0)
+                 ON CONFLICT (id) DO UPDATE SET host = excluded.host",
+                [host],
+            )
+            .map_err(|e| Error::internal_msg(format!("use {host} as the main domain: {e}")))?;
+        Ok(Db {
+            path: path.to_owned(),
+            writer: Mutex::new(writer),
+            readers: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn read<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
+        let spare = lock(&self.readers).pop();
+        let conn = match spare {
+            Some(c) => c,
+            None => {
+                let c = Connection::open_with_flags(
+                    &self.path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )
+                .map_err(sql)?;
+                setup(&c).map_err(sql)?;
+                c
+            }
+        };
+        let out = f(&conn).map_err(sql);
+        let mut readers = lock(&self.readers);
+        if readers.len() < SPARE_READERS {
+            readers.push(conn);
+        }
+        out
+    }
+
+    fn write<T>(&self, f: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>) -> Result<T> {
+        let mut conn = lock(&self.writer);
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(sql)?;
+        let out = f(&tx).map_err(sql)?;
+        tx.commit().map_err(sql)?;
+        Ok(out)
+    }
+
+    /// This server's random key, made on first use.
+    ///
+    /// # Errors
+    /// When the database fails.
+    pub fn secret(&self) -> Result<[u8; 32]> {
+        let fresh: [u8; 32] = rand::random();
+        self.write(|tx| {
+            tx.execute(
+                "INSERT INTO meta (key, value) VALUES ('secret', ?1) ON CONFLICT DO NOTHING",
+                [fresh],
+            )?;
+            tx.query_row("SELECT value FROM meta WHERE key = 'secret'", [], |r| {
+                r.get(0)
+            })
+        })
+    }
+
+    /// Add clicks to links' totals. A link that passes a milestone gets
+    /// it noted, and a delivery queued for each of its owner's webhooks.
+    /// Returns whether any was queued.
+    ///
+    /// # Errors
+    /// When the database fails.
+    pub fn add_clicks(&self, clicks: &[(i64, i64)], now: i64) -> Result<bool> {
+        self.write(|tx| {
+            let mut queued = 0;
+            for (link, n) in clicks {
+                let total: Option<i64> = tx
+                    .prepare_cached("UPDATE links SET clicks = clicks + ?2 WHERE id = ?1 RETURNING clicks")?
+                    .query_row([link, n], |r| r.get(0))
+                    .optional()?;
+                let Some(total) = total else { continue };
+                for m in MILESTONES.iter().filter(|m| total - n < **m && **m <= total) {
+                    let made = tx.execute(
+                        "INSERT INTO milestones (link_id, clicks, reached_at) VALUES (?1, ?2, ?3)
+                         ON CONFLICT DO NOTHING",
+                        [*link, *m, now],
+                    )?;
+                    if made == 0 {
+                        continue;
+                    }
+                    queued += tx.execute(
+                        "INSERT INTO webhook_deliveries (webhook_id, milestone_id, created_at, next_at)
+                         SELECT w.id, ?2, ?3, ?3
+                         FROM links l JOIN webhooks w ON w.user_id = l.user_id
+                         WHERE l.id = ?1 AND w.deleted_at IS NULL",
+                        [*link, tx.last_insert_rowid(), now],
+                    )?;
+                }
+            }
+            Ok(queued > 0)
+        })
+    }
+
+    /// Remove for good what was deleted over a day ago, ended sessions
+    /// and old deliveries.
+    ///
+    /// # Errors
+    /// When the database fails.
+    pub fn clean(&self, now: i64) -> Result<()> {
+        let gone = undo_limit(now);
+        self.write(|tx| {
+            tx.execute("DELETE FROM links WHERE deleted_at < ?1", [gone])?;
+            tx.execute("DELETE FROM webhooks WHERE deleted_at < ?1", [gone])?;
+            tx.execute("DELETE FROM api_keys WHERE revoked_at < ?1", [gone])?;
+            tx.execute("DELETE FROM sessions WHERE expires_at < ?1", [now])?;
+            tx.execute(
+                "DELETE FROM webhook_deliveries WHERE next_at IS NULL AND created_at < ?1",
+                [now - DELIVERY_SECS],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Write a complete copy of the database to `to`, while it is in use.
+    ///
+    /// # Errors
+    /// When `to` exists or cannot be written.
+    pub fn backup(path: &Path, to: &Path) -> Result<()> {
+        let conn =
+            Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(sql)?;
+        setup(&conn).map_err(sql)?;
+        let to = to
+            .to_str()
+            .ok_or_else(|| Error::internal_msg("the path is not UTF-8"))?;
+        conn.execute("VACUUM INTO ?1", [to]).map_err(sql)?;
+        Ok(())
+    }
+}
+
+/// The columns of a [`LinkRow`], for [`link_row`].
+const LINK: &str = "SELECT l.id, l.domain_id, d.host, l.code, l.target_url, l.weight, l.user_id,
+    COALESCE(u.retention_days, 90), l.clicks, l.expires_at, l.password_hash, l.is_blocked, l.created_at
+    FROM links l JOIN domains d ON d.id = l.domain_id LEFT JOIN users u ON u.id = l.user_id";
+
+fn link_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
+    Ok(LinkRow {
+        id: r.get(0)?,
+        domain_id: r.get(1)?,
+        host: r.get(2)?,
+        code: r.get(3)?,
+        url: r.get(4)?,
+        weight: r.get(5)?,
+        owner: r.get(6)?,
+        retention_days: r.get(7)?,
+        clicks: r.get(8)?,
+        expires_at: r.get(9)?,
+        password_hash: r.get(10)?,
+        is_blocked: r.get(11)?,
+        created_at: r.get(12)?,
+        targets: Vec::new(),
+    })
+}
+
+fn load_targets(conn: &Connection, row: &mut LinkRow) -> rusqlite::Result<()> {
+    let some = |s: String| Some(s).filter(|s| !s.is_empty());
+    row.targets = conn
+        .prepare_cached(
+            "SELECT id, target_url, country, device, weight FROM link_targets
+             WHERE link_id = ?1 ORDER BY position",
+        )?
+        .query_map([row.id], |r| {
+            Ok(Target {
+                id: Some(r.get(0)?),
+                url: r.get(1)?,
+                country: some(r.get(2)?),
+                device: some(r.get(3)?),
+                weight: Some(r.get(4)?),
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(())
+}
+
+fn links_where(
+    conn: &Connection,
+    rest: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<Vec<LinkRow>> {
+    let mut rows: Vec<LinkRow> = conn
+        .prepare_cached(&format!("{LINK} {rest}"))?
+        .query_map(params, link_row)?
+        .collect::<rusqlite::Result<_>>()?;
+    for row in &mut rows {
+        load_targets(conn, row)?;
+    }
+    Ok(rows)
+}
+
+fn link_where(
+    conn: &Connection,
+    rest: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<Option<LinkRow>> {
+    Ok(links_where(conn, rest, params)?.into_iter().next())
+}
+
+/// Make the stored targets of a link the ones in `row`. A target that is
+/// still there keeps its id, and with it its clicks.
+fn save_targets(tx: &Transaction<'_>, row: &LinkRow) -> rusqlite::Result<()> {
+    let mut kept: Vec<i64> = Vec::new();
+    for (i, t) in row.targets.iter().enumerate() {
+        let position = i64::try_from(i).unwrap_or(i64::MAX);
+        let (country, device, weight) = (t.country(), t.device(), t.weight.unwrap_or(1));
+        let known = match t.id {
+            Some(id) if !kept.contains(&id) => {
+                let n = tx.execute(
+                    "UPDATE link_targets SET position = ?3, target_url = ?4, country = ?5, device = ?6, weight = ?7
+                     WHERE id = ?1 AND link_id = ?2",
+                    params![id, row.id, position, t.url, country, device, weight],
+                )?;
+                (n == 1).then_some(id)
+            }
+            _ => None,
+        };
+        let id = match known {
+            Some(id) => id,
+            None => {
+                tx.execute(
+                    "INSERT INTO link_targets (link_id, position, target_url, country, device, weight)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![row.id, position, t.url, country, device, weight],
+                )?;
+                tx.last_insert_rowid()
+            }
+        };
+        kept.push(id);
+    }
+    let mut stored = tx.prepare_cached("SELECT id FROM link_targets WHERE link_id = ?1")?;
+    let ids: Vec<i64> = stored
+        .query_map([row.id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids.iter().filter(|id| !kept.contains(id)) {
+        tx.execute("DELETE FROM link_targets WHERE id = ?1", [id])?;
+    }
+    Ok(())
+}
+
+impl Links for Db {
+    fn insert_link(&self, link: &LinkRow) -> Result<Option<LinkRow>> {
+        self.write(|tx| {
+            // The owner may reuse the code of a link they just deleted.
+            tx.execute(
+                "DELETE FROM links WHERE domain_id = ?1 AND code = ?2 AND user_id = ?3 AND deleted_at IS NOT NULL",
+                params![link.domain_id, link.code, link.owner],
+            )?;
+            let n = tx.execute(
+                "INSERT INTO links (domain_id, code, target_url, weight, user_id, expires_at, password_hash, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT DO NOTHING",
+                params![
+                    link.domain_id,
+                    link.code,
+                    link.url,
+                    link.weight,
+                    link.owner,
+                    link.expires_at,
+                    link.password_hash,
+                    link.created_at
+                ],
+            )?;
+            if n == 0 {
+                return Ok(None);
+            }
+            let id = tx.last_insert_rowid();
+            save_targets(tx, &LinkRow { id, ..link.clone() })?;
+            link_where(tx, "WHERE l.id = ?1", [id])
+        })
+    }
+
+    fn link(&self, owner: i64, id: i64) -> Result<Option<LinkRow>> {
+        self.read(|c| {
+            link_where(
+                c,
+                "WHERE l.id = ?1 AND l.user_id = ?2 AND l.deleted_at IS NULL",
+                [id, owner],
+            )
+        })
+    }
+
+    fn link_at(&self, domain_id: i64, code: &str) -> Result<Option<LinkRow>> {
+        self.read(|c| {
+            link_where(
+                c,
+                "WHERE l.domain_id = ?1 AND l.code = ?2 AND l.deleted_at IS NULL",
+                params![domain_id, code],
+            )
+        })
+    }
+
+    fn update_link(&self, link: &LinkRow) -> Result<LinkRow> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE links SET target_url = ?2, weight = ?3, expires_at = ?4, password_hash = ?5, is_blocked = ?6
+                 WHERE id = ?1",
+                params![link.id, link.url, link.weight, link.expires_at, link.password_hash, link.is_blocked],
+            )?;
+            save_targets(tx, link)?;
+            link_where(tx, "WHERE l.id = ?1", [link.id])?.ok_or(rusqlite::Error::QueryReturnedNoRows)
+        })
+    }
+
+    fn set_deleted(&self, owner: i64, id: i64, at: Option<i64>) -> Result<Option<(i64, String)>> {
+        self.write(|tx| {
+            tx.query_row(
+                "UPDATE links SET deleted_at = ?3
+                 WHERE id = ?1 AND user_id = ?2 AND (deleted_at IS NULL) = (?3 IS NOT NULL)
+                 RETURNING domain_id, code",
+                params![id, owner, at],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+        })
+    }
+
+    fn list_links(&self, f: &LinkFilter) -> Result<Vec<LinkRow>> {
+        let (page, order) = if f.by_clicks {
+            (
+                "(l.clicks, l.id) < (:clicks, :id)",
+                "l.clicks DESC, l.id DESC",
+            )
+        } else {
+            (":clicks IS NOT NULL AND l.id < :id", "l.id DESC")
+        };
+        let status = match f.status.as_str() {
+            "blocked" => "l.is_blocked AND :now IS NOT NULL",
+            "expired" => "NOT l.is_blocked AND l.expires_at <= :now",
+            "active" => "NOT l.is_blocked AND (l.expires_at IS NULL OR l.expires_at > :now)",
+            _ => ":now IS NOT NULL",
+        };
+        let rest = format!(
+            "WHERE l.user_id = :owner AND l.deleted_at IS NULL AND {page} AND {status}
+             AND (:query = '' OR instr(lower(d.host || '/' || l.code), lower(:query)) > 0
+                  OR instr(lower(l.target_url), lower(:query)) > 0)
+             ORDER BY {order} LIMIT :limit"
+        );
+        let (clicks, id) = f.after.unwrap_or((i64::MAX, i64::MAX));
+        self.read(|c| {
+            links_where(
+                c,
+                &rest,
+                named_params! {
+                    ":owner": f.owner, ":clicks": clicks, ":id": id, ":now": f.now,
+                    ":query": f.query, ":limit": f.limit,
+                },
+            )
+        })
+    }
+
+    fn overview(&self, owner: i64) -> Result<(Overview, Option<LinkRow>)> {
+        self.read(|c| {
+            let counts = c.query_row(
+                "SELECT count(*), COALESCE(sum(is_blocked), 0) FROM links
+                 WHERE user_id = ?1 AND deleted_at IS NULL",
+                [owner],
+                |r| {
+                    Ok(Overview {
+                        links: r.get(0)?,
+                        blocked: r.get(1)?,
+                        ..Overview::default()
+                    })
+                },
+            )?;
+            let top = link_where(
+                c,
+                "WHERE l.user_id = ?1 AND l.deleted_at IS NULL AND l.clicks > 0
+                 ORDER BY l.clicks DESC, l.id DESC LIMIT 1",
+                [owner],
+            )?;
+            Ok((counts, top))
+        })
+    }
+
+    fn links_after(&self, id: i64, limit: i64) -> Result<Vec<LinkRow>> {
+        self.read(|c| {
+            links_where(
+                c,
+                "WHERE l.id > ?1 AND l.deleted_at IS NULL ORDER BY l.id LIMIT ?2",
+                [id, limit],
+            )
+        })
+    }
+
+    fn set_blocked(&self, id: i64, blocked: bool) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE links SET is_blocked = ?2 WHERE id = ?1",
+                params![id, blocked],
+            )?;
+            Ok(())
+        })
+    }
+}
+
+impl Accounts for Db {
+    fn insert_account(&self, email: &str, password_hash: &str, now: i64) -> Result<Option<User>> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "INSERT INTO users (email, password_hash, created_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+                params![email, password_hash, now],
+            )?;
+            Ok((n == 1).then(|| User {
+                id: tx.last_insert_rowid(),
+                email: email.to_owned(),
+            }))
+        })
+    }
+
+    fn account_by_email(&self, email: &str) -> Result<Option<AccountRow>> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT id, email, password_hash, retention_days FROM users WHERE email = ?1",
+                [email],
+                |r| {
+                    let email: String = r.get(1)?;
+                    Ok(AccountRow {
+                        user: User {
+                            id: r.get(0)?,
+                            email: email.clone(),
+                        },
+                        password_hash: r.get(2)?,
+                        account: Account {
+                            email,
+                            retention_days: r.get(3)?,
+                        },
+                    })
+                },
+            )
+            .optional()
+        })
+    }
+
+    fn account(&self, user: i64) -> Result<Option<Account>> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT email, retention_days FROM users WHERE id = ?1",
+                [user],
+                |r| {
+                    Ok(Account {
+                        email: r.get(0)?,
+                        retention_days: r.get(1)?,
+                    })
+                },
+            )
+            .optional()
+        })
+    }
+
+    fn set_retention(&self, user: i64, days: i32) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE users SET retention_days = ?2 WHERE id = ?1",
+                params![user, days],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn insert_session(&self, token: &[u8; 32], user: i64, expires_at: i64) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
+                params![token, user, expires_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn session(&self, token: &[u8; 32], now: i64) -> Result<Option<(User, i64)>> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT u.id, u.email, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
+                 WHERE s.token_hash = ?1 AND s.expires_at > ?2",
+            )?
+            .query_row(params![token, now], |r| {
+                let user = User {
+                    id: r.get(0)?,
+                    email: r.get(1)?,
+                };
+                Ok((user, r.get(2)?))
+            })
+            .optional()
+        })
+    }
+
+    fn extend_session(&self, token: &[u8; 32], expires_at: i64) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE sessions SET expires_at = ?2 WHERE token_hash = ?1",
+                params![token, expires_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn delete_session(&self, token: &[u8; 32]) -> Result<()> {
+        self.write(|tx| {
+            tx.execute("DELETE FROM sessions WHERE token_hash = ?1", [token])?;
+            Ok(())
+        })
+    }
+
+    fn insert_key(&self, user: i64, key: &ApiKey, hash: &[u8; 32]) -> Result<ApiKey> {
+        self.write(|tx| {
+            tx.execute(
+                "INSERT INTO api_keys (user_id, name, prefix, key_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![user, key.name, key.prefix, hash, key.created_at],
+            )?;
+            Ok(ApiKey {
+                id: tx.last_insert_rowid(),
+                ..key.clone()
+            })
+        })
+    }
+
+    fn keys(&self, user: i64) -> Result<Vec<ApiKey>> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT id, name, prefix, last_used_at, created_at FROM api_keys
+                 WHERE user_id = ?1 AND revoked_at IS NULL ORDER BY id DESC",
+            )?
+            .query_map([user], |r| {
+                Ok(ApiKey {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    prefix: r.get(2)?,
+                    last_used_at: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            })?
+            .collect()
+        })
+    }
+
+    fn set_key_revoked(&self, user: i64, id: i64, at: Option<i64>) -> Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE api_keys SET revoked_at = ?3
+                 WHERE id = ?1 AND user_id = ?2 AND (revoked_at IS NULL) = (?3 IS NOT NULL)",
+                params![id, user, at],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    fn use_key(&self, hash: &[u8; 32], now: i64) -> Result<Option<User>> {
+        let found = self.read(|c| {
+            c.prepare_cached(
+                "SELECT u.id, u.email, k.id, k.last_used_at FROM api_keys k JOIN users u ON u.id = k.user_id
+                 WHERE k.key_hash = ?1 AND k.revoked_at IS NULL",
+            )?
+            .query_row([hash], |r| {
+                let user = User {
+                    id: r.get(0)?,
+                    email: r.get(1)?,
+                };
+                Ok((user, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+            })
+            .optional()
+        })?;
+        let Some((user, key, used)) = found else {
+            return Ok(None);
+        };
+        // Once a minute is precise enough to show, and saves writes.
+        if now - used >= 60 {
+            self.write(|tx| {
+                tx.execute(
+                    "UPDATE api_keys SET last_used_at = ?2 WHERE id = ?1",
+                    [key, now],
+                )
+            })?;
+        }
+        Ok(Some(user))
+    }
+}
+
+fn domain_where(
+    conn: &Connection,
+    rest: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<Vec<Domain>> {
+    conn.prepare_cached(&format!(
+        "SELECT d.id, d.host, d.verified_at IS NOT NULL, d.token, d.checked_at, d.problem,
+                (SELECT count(*) FROM links l WHERE l.domain_id = d.id AND l.deleted_at IS NULL)
+         FROM domains d {rest}"
+    ))?
+    .query_map(params, |r| {
+        let (host, token): (String, String) = (r.get(1)?, r.get(3)?);
+        Ok(Domain {
+            id: r.get(0)?,
+            verified: r.get(2)?,
+            record_name: format!("_short.{host}"),
+            record_value: format!("short-verify={token}"),
+            host,
+            checked_at: r.get(4)?,
+            problem: r.get(5)?,
+            links: r.get(6)?,
+        })
+    })?
+    .collect()
+}
+
+impl Domains for Db {
+    fn verified_hosts(&self) -> Result<Vec<(String, i64)>> {
+        self.read(|c| {
+            c.prepare_cached("SELECT host, id FROM domains WHERE verified_at IS NOT NULL")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect()
+        })
+    }
+
+    fn domains(&self, user: i64) -> Result<Vec<Domain>> {
+        self.read(|c| domain_where(c, "WHERE d.user_id = ?1 ORDER BY d.id", [user]))
+    }
+
+    fn insert_domain(&self, user: i64, host: &str, token: &str) -> Result<Option<Domain>> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "INSERT INTO domains (user_id, host, token) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+                params![user, host, token],
+            )?;
+            if n == 0 {
+                return Ok(None);
+            }
+            let id = tx.last_insert_rowid();
+            Ok(domain_where(tx, "WHERE d.id = ?1", [id])?.into_iter().next())
+        })
+    }
+
+    fn set_domain_checked(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE OR IGNORE domains
+                 SET checked_at = ?3, problem = ?4, verified_at = CASE WHEN ?4 = '' THEN ?3 ELSE verified_at END
+                 WHERE id = ?1 AND user_id = ?2",
+                params![id, user, now, problem],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    fn delete_domain(&self, user: i64, id: i64) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "DELETE FROM links WHERE domain_id = ?1 AND deleted_at IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM domains WHERE id = ?1 AND user_id = ?2)",
+                [id, user],
+            )?;
+            tx.execute(
+                "DELETE FROM domains WHERE id = ?1 AND user_id = ?2",
+                [id, user],
+            )?;
+            Ok(())
+        })
+    }
+}
+
+impl Hooks for Db {
+    fn insert_hook(&self, user: i64, url: &str, secret: &str, now: i64) -> Result<Option<Webhook>> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "INSERT INTO webhooks (user_id, url, secret, created_at)
+                 SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS
+                   (SELECT 1 FROM webhooks WHERE user_id = ?1 AND url = ?2 AND deleted_at IS NULL)",
+                params![user, url, secret, now],
+            )?;
+            Ok((n == 1).then(|| Webhook {
+                id: tx.last_insert_rowid(),
+                url: url.to_owned(),
+                failing: false,
+                created_at: now,
+            }))
+        })
+    }
+
+    fn hooks(&self, user: i64) -> Result<Vec<Webhook>> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT w.id, w.url, w.created_at, COALESCE(
+                   (SELECT d.delivered_at IS NULL FROM webhook_deliveries d
+                    WHERE d.webhook_id = w.id AND d.attempts > 0 ORDER BY d.id DESC LIMIT 1), 0)
+                 FROM webhooks w WHERE w.user_id = ?1 AND w.deleted_at IS NULL ORDER BY w.id DESC",
+            )?
+            .query_map([user], |r| {
+                Ok(Webhook {
+                    id: r.get(0)?,
+                    url: r.get(1)?,
+                    created_at: r.get(2)?,
+                    failing: r.get(3)?,
+                })
+            })?
+            .collect()
+        })
+    }
+
+    fn set_hook_deleted(&self, user: i64, id: i64, at: Option<i64>) -> Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE webhooks SET deleted_at = ?3
+                 WHERE id = ?1 AND user_id = ?2 AND (deleted_at IS NULL) = (?3 IS NOT NULL)",
+                params![id, user, at],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    fn deliveries(&self, user: i64) -> Result<Vec<Delivery>> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT d.id, COALESCE(o.host || '/' || l.code, ''), COALESCE(m.clicks, 0), d.attempts,
+                        d.response_status, d.error, d.created_at, COALESCE(d.next_at, 0),
+                        d.delivered_at IS NOT NULL, w.url
+                 FROM webhook_deliveries d
+                 JOIN webhooks w ON w.id = d.webhook_id
+                 LEFT JOIN milestones m ON m.id = d.milestone_id
+                 LEFT JOIN links l ON l.id = m.link_id
+                 LEFT JOIN domains o ON o.id = l.domain_id
+                 WHERE w.user_id = ?1 ORDER BY d.id DESC LIMIT 50",
+            )?
+            .query_map([user], |r| {
+                let (next_at, delivered): (i64, bool) = (r.get(7)?, r.get(8)?);
+                let status = match (delivered, next_at) {
+                    (true, _) => "delivered",
+                    (false, 0) => "failed",
+                    (false, _) => "waiting",
+                };
+                Ok(Delivery {
+                    id: r.get(0)?,
+                    link: r.get(1)?,
+                    clicks: r.get(2)?,
+                    status: status.to_owned(),
+                    attempts: r.get(3)?,
+                    response_status: r.get(4)?,
+                    error: r.get(5)?,
+                    created_at: r.get(6)?,
+                    next_at,
+                    url: r.get(9)?,
+                })
+            })?
+            .collect()
+        })
+    }
+
+    fn queue_test(&self, user: i64, webhook: i64, now: i64) -> Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "INSERT INTO webhook_deliveries (webhook_id, created_at, next_at)
+                 SELECT id, ?3, ?3 FROM webhooks WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
+                [webhook, user, now],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    fn requeue(&self, user: i64, delivery: i64, now: i64) -> Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE webhook_deliveries SET next_at = ?3, attempts = 0
+                 WHERE id = ?1 AND next_at IS NULL AND delivered_at IS NULL
+                   AND webhook_id IN (SELECT id FROM webhooks WHERE user_id = ?2 AND deleted_at IS NULL)",
+                [delivery, user, now],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    fn due(&self, now: i64, limit: i64) -> Result<Vec<DueDelivery>> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT d.id, w.url, w.secret, d.attempts, COALESCE(l.code, ''), COALESCE(o.host, ''),
+                        COALESCE(l.id, 0), COALESCE(m.clicks, 0), COALESCE(m.reached_at, d.created_at)
+                 FROM webhook_deliveries d
+                 JOIN webhooks w ON w.id = d.webhook_id
+                 LEFT JOIN milestones m ON m.id = d.milestone_id
+                 LEFT JOIN links l ON l.id = m.link_id
+                 LEFT JOIN domains o ON o.id = l.domain_id
+                 WHERE d.next_at <= ?1 AND w.deleted_at IS NULL ORDER BY d.next_at LIMIT ?2",
+            )?
+            .query_map([now, limit], |r| {
+                Ok(DueDelivery {
+                    id: r.get(0)?,
+                    url: r.get(1)?,
+                    secret: r.get(2)?,
+                    attempts: r.get(3)?,
+                    code: r.get(4)?,
+                    host: r.get(5)?,
+                    link_id: r.get(6)?,
+                    clicks: r.get(7)?,
+                    reached_at: r.get(8)?,
+                })
+            })?
+            .collect()
+        })
+    }
+
+    fn attempted(&self, a: &Attempt, now: i64) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE webhook_deliveries
+                 SET attempts = attempts + 1, response_status = ?2, error = ?3, next_at = ?4,
+                     delivered_at = CASE WHEN ?3 = '' THEN ?5 END
+                 WHERE id = ?1",
+                params![a.id, a.status, a.error, a.next_at, now],
+            )?;
+            Ok(())
+        })
+    }
+}
