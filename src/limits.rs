@@ -49,7 +49,6 @@ pub struct Limits {
     sign_in: DefaultKeyedRateLimiter<IpAddr>,
     sign_up: DefaultKeyedRateLimiter<IpAddr>,
     setup: DefaultKeyedRateLimiter<IpAddr>,
-    anonymous: DefaultKeyedRateLimiter<IpAddr>,
     create: DefaultKeyedRateLimiter<i64>,
     change: DefaultKeyedRateLimiter<i64>,
     outside: DefaultKeyedRateLimiter<i64>,
@@ -74,7 +73,6 @@ impl Default for Limits {
             sign_in: limiter(6, 10),
             sign_up: limiter(2, 5),
             setup: limiter(10, 20),
-            anonymous: limiter(5, 10),
             create: limiter(3000, 5000),
             change: limiter(120, 120),
             outside: limiter(10, 10),
@@ -202,15 +200,12 @@ impl Limits {
         check(&self.report, &caller(ip), 1)
     }
 
-    /// `n` new links by an account, or one by a visitor at `ip`.
+    /// `n` new links by an account.
     ///
     /// # Errors
     /// When there were too many.
-    pub fn create(&self, user: Option<i64>, ip: IpAddr, n: usize) -> Result<()> {
-        match user {
-            Some(u) => check(&self.create, &u, u32::try_from(n).unwrap_or(u32::MAX)),
-            None => check(&self.anonymous, &caller(ip), 1),
-        }
+    pub fn create(&self, user: i64, n: usize) -> Result<()> {
+        check(&self.create, &user, u32::try_from(n).unwrap_or(u32::MAX))
     }
 
     /// Any other change by an account.
@@ -257,7 +252,6 @@ impl Limits {
             &self.sign_in,
             &self.sign_up,
             &self.setup,
-            &self.anonymous,
             &self.unlock,
             &self.report,
         ] {

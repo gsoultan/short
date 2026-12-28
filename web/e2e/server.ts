@@ -135,7 +135,6 @@ export async function start(port: number, { isNew = false } = {}): Promise<Stack
         password: 'correct horse',
         retentionDays: 365,
         allowSignUp: true,
-        allowAnonymous: true,
       }),
     });
     if (!done.ok) throw new Error(`the setup failed: ${await done.text()}`);

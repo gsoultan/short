@@ -71,10 +71,8 @@ function ChangePassword({ email, close }: { email?: string; close: () => void })
 /** What only the server's admin sees. */
 function Server({ waiting }: { waiting: bigint }) {
   const server = useQuery(methods.getServer);
-  const save = useAction(async (change: { allowSignUp?: boolean; allowAnonymous?: boolean }) => {
-    if (!server.data) return;
-    const { allowSignUp, allowAnonymous } = server.data;
-    await api.updateServer({ allowSignUp, allowAnonymous, ...change });
+  const save = useAction(async (change: { allowSignUp: boolean }) => {
+    await api.updateServer(change);
     await refresh(methods.getServer, methods.getSite);
     tell('Saved');
   });
@@ -92,17 +90,6 @@ function Server({ waiting }: { waiting: bigint }) {
                 checked={s.allowSignUp}
                 disabled={s.signUpIsFixed || save.isPending}
                 onChange={(e) => save.mutate({ allowSignUp: e.currentTarget.checked })}
-              />
-            </Row>
-            <Row
-              name="Visitors can shorten links"
-              about={s.anonymousIsFixed ? 'Set by ALLOW_ANONYMOUS on the server.' : 'Without an account, on the front page.'}
-            >
-              <Switch
-                aria-label="Visitors can shorten links"
-                checked={s.allowAnonymous}
-                disabled={s.anonymousIsFixed || save.isPending}
-                onChange={(e) => save.mutate({ allowAnonymous: e.currentTarget.checked })}
               />
             </Row>
             <Row

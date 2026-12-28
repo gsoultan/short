@@ -15,8 +15,6 @@ use crate::domain::{
 pub struct Rules {
     /// Whether anyone may make an account.
     pub sign_up: bool,
-    /// Whether visitors without an account may shorten links.
-    pub anonymous: bool,
 }
 
 /// What the environment says about [`Rules`], which nothing in the app
@@ -25,8 +23,6 @@ pub struct Rules {
 pub struct Fixed {
     /// `ALLOW_SIGN_UP`.
     pub sign_up: Option<bool>,
-    /// `ALLOW_ANONYMOUS`.
-    pub anonymous: Option<bool>,
 }
 
 struct State {
@@ -52,11 +48,8 @@ impl Access {
             fixed,
             state: RwLock::new(State {
                 setup: (!store.has_accounts()?).then(setup_code),
-                // Servers from before these were settings were open.
-                stored: store.rules()?.unwrap_or(Rules {
-                    sign_up: true,
-                    anonymous: true,
-                }),
+                // Servers from before this was a setting were open.
+                stored: store.rules()?.unwrap_or(Rules { sign_up: true }),
             }),
         })
     }
@@ -85,10 +78,6 @@ impl Access {
         let is_new = s.setup.is_some();
         Rules {
             sign_up: !is_new && self.fixed.sign_up.unwrap_or(s.stored.sign_up),
-            anonymous: self
-                .fixed
-                .anonymous
-                .unwrap_or(!is_new && s.stored.anonymous),
         }
     }
 
@@ -130,9 +119,7 @@ fn info(core: &Core, rules: Rules) -> ServerInfo {
         folder: core.disk.folder(),
         free_bytes: core.disk.free().unwrap_or(0),
         allow_sign_up: rules.sign_up,
-        allow_anonymous: rules.anonymous,
         sign_up_is_fixed: fixed.sign_up.is_some(),
-        anonymous_is_fixed: fixed.anonymous.is_some(),
     }
 }
 
@@ -148,7 +135,6 @@ pub fn check_setup(core: &Core, code: &str) -> Result<ServerInfo> {
         core,
         Rules {
             sign_up: fixed.sign_up.unwrap_or(false),
-            anonymous: fixed.anonymous.unwrap_or(false),
         },
     ))
 }
@@ -163,7 +149,6 @@ pub fn finish_setup(core: &Core, input: &FinishSetup) -> Result<(Account, String
     let hash = password::hash(&input.password)?;
     let rules = Rules {
         sign_up: input.allow_sign_up,
-        anonymous: input.allow_anonymous,
     };
     let user = core.access.change(rules, || {
         core.store
@@ -205,10 +190,6 @@ pub fn update_server(core: &Core, user: &User, input: &UpdateServer) -> Result<S
         sign_up: match fixed.sign_up {
             Some(_) => stored.sign_up,
             None => input.allow_sign_up,
-        },
-        anonymous: match fixed.anonymous {
-            Some(_) => stored.anonymous,
-            None => input.allow_anonymous,
         },
     };
     core.access.change(rules, || core.store.set_rules(rules))?;

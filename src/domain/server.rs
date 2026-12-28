@@ -67,9 +67,6 @@ pub struct FinishSetup {
     /// Whether anyone may make an account.
     #[proto(5)]
     pub allow_sign_up: bool,
-    /// Whether visitors without an account may shorten links.
-    #[proto(6)]
-    pub allow_anonymous: bool,
 }
 
 impl std::fmt::Debug for FinishSetup {
@@ -107,9 +104,6 @@ pub struct UpdateServer {
     /// Whether anyone may make an account.
     #[proto(1)]
     pub allow_sign_up: bool,
-    /// Whether visitors without an account may shorten links.
-    #[proto(2)]
-    pub allow_anonymous: bool,
 }
 
 /// The server's settings and where it keeps its data.
@@ -124,16 +118,9 @@ pub struct ServerInfo {
     /// Whether anyone may make an account.
     #[proto(3)]
     pub allow_sign_up: bool,
-    /// Whether visitors without an account may shorten links.
-    #[proto(4)]
-    pub allow_anonymous: bool,
-    /// Whether `ALLOW_SIGN_UP` decides the first, so it cannot be changed
-    /// here.
+    /// Whether `ALLOW_SIGN_UP` decides that, so it cannot be changed here.
     #[proto(5)]
     pub sign_up_is_fixed: bool,
-    /// Whether `ALLOW_ANONYMOUS` decides the second.
-    #[proto(6)]
-    pub anonymous_is_fixed: bool,
 }
 
 #[cfg(test)]

@@ -29,9 +29,6 @@ pub struct SiteInfo {
     /// The main short domain.
     #[proto(1)]
     pub host: String,
-    /// Whether visitors without an account may shorten links.
-    #[proto(2)]
-    pub allow_anonymous: bool,
     /// Whether this server can tell a visitor's country.
     #[proto(3)]
     pub knows_countries: bool,

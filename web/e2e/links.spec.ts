@@ -1,26 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { expect, pick, said, test } from './test';
 
-test('the front page shortens a link without an account', async ({ page, stack }) => {
+test('the front page leads to signing in, and shortens nothing itself', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Shorten' }).click();
-  await expect(page.getByText('Paste a link to shorten.')).toBeVisible();
-  await expect(page.getByLabel('Long URL')).toBeFocused();
-  await page.getByLabel('Long URL').fill('https://unsafe.example/x');
-  await page.getByRole('button', { name: 'Shorten' }).click();
-  await expect(page.getByRole('alert')).toHaveText('That address was reported as unsafe, so it can’t be shortened.');
-  await page.getByLabel('Long URL').fill('example.com/hello');
-  await page.getByLabel(/Custom alias/).fill('front-page');
-  await page.getByRole('button', { name: 'Shorten' }).click();
-  const made = page.getByRole('region', { name: 'Your new link' });
-  await expect(made.getByText(/\/front-page$/)).toBeVisible();
-  await made.getByRole('button', { name: 'Copy' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${stack.url}/front-page`);
-  const go = await stack.visit('/front-page');
-  expect(go.headers.get('location')).toBe('https://example.com/hello');
-  const file = page.waitForEvent('download');
-  await made.getByRole('button', { name: 'Download QR' }).click();
-  expect((await file).suggestedFilename()).toBe('front-page.svg');
+  await expect(page.getByRole('heading', { name: /Shorter links/ })).toBeVisible();
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Sign in to shorten links' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
 test('an account is needed, and people come back to where they were going', async ({ page }) => {

@@ -651,18 +651,15 @@ impl Reports for Db {
     }
 }
 
-/// Rules are one byte each in `meta`.
+/// The rule is one byte in `meta`.
 const SIGN_UP: &str = "allow_sign_up";
-const ANONYMOUS: &str = "allow_anonymous";
 
 fn save_rules(tx: &Transaction<'_>, rules: Rules) -> rusqlite::Result<()> {
-    for (key, on) in [(SIGN_UP, rules.sign_up), (ANONYMOUS, rules.anonymous)] {
-        tx.execute(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            params![key, [u8::from(on)]],
-        )?;
-    }
+    tx.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params![SIGN_UP, [u8::from(rules.sign_up)]],
+    )?;
     Ok(())
 }
 
@@ -703,17 +700,11 @@ impl Accounts for Db {
 
     fn rules(&self) -> Result<Option<Rules>> {
         self.read(|c| {
-            let is_on = |key: &str| {
-                c.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| {
-                    r.get::<_, [u8; 1]>(0)
-                })
-                .optional()
-                .map(|v| v.map(|[on]| on == 1))
-            };
-            Ok(match (is_on(SIGN_UP)?, is_on(ANONYMOUS)?) {
-                (Some(sign_up), Some(anonymous)) => Some(Rules { sign_up, anonymous }),
-                _ => None,
+            c.query_row("SELECT value FROM meta WHERE key = ?1", [SIGN_UP], |r| {
+                r.get::<_, [u8; 1]>(0)
             })
+            .optional()
+            .map(|v| v.map(|[on]| Rules { sign_up: on == 1 }))
         })
     }
 

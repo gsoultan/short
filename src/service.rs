@@ -286,7 +286,6 @@ impl ShortService for Short {
         let (site, rules) = (&self.core.site, self.core.access.rules());
         Ok(SiteInfo {
             host: site.host.clone(),
-            allow_anonymous: rules.anonymous,
             allow_sign_up: rules.sign_up,
             knows_countries: self.knows_countries,
             needs_setup: self.core.access.needs_setup(),
@@ -432,18 +431,11 @@ impl ShortService for Short {
     }
 
     async fn shorten_link(&self, ctx: Ctx, input: ShortenLink) -> Result<Link> {
-        let call = call(&ctx)?;
-        let who = auth::from::<User>(&ctx).cloned();
-        if who.is_none() && (call.is_rest || !self.core.access.rules().anonymous) {
-            user(&ctx)?;
-        }
-        self.limits.create(who.as_ref().map(|u| u.id), call.ip, 1)?;
+        let user = user(&ctx)?;
+        self.limits.create(user.id, 1)?;
         let hashes = is_set(&input.password);
-        // Without an account a password is refused before it is hashed.
-        if let Some(u) = who.as_ref() {
-            self.limits.hashes(u.id, usize::from(hashes))?;
-        }
-        self.run_with(hashes, move |c| usecase::shorten(c, who.as_ref(), input))
+        self.limits.hashes(user.id, usize::from(hashes))?;
+        self.run_with(hashes, move |c| usecase::shorten(c, &user, input))
             .await
     }
 
@@ -461,7 +453,7 @@ impl ShortService for Short {
 
     async fn update_link(&self, ctx: Ctx, input: UpdateLink) -> Result<Link> {
         let user = user(&ctx)?;
-        self.limits.create(Some(user.id), call(&ctx)?.ip, 1)?;
+        self.limits.create(user.id, 1)?;
         let hashes = is_set(&input.password);
         self.limits.hashes(user.id, usize::from(hashes))?;
         self.run_with(hashes, move |c| usecase::update_link(c, &user, input))
@@ -484,8 +476,7 @@ impl ShortService for Short {
 
     async fn import_links(&self, ctx: Ctx, input: ImportLinks) -> Result<Imported> {
         let user = user(&ctx)?;
-        self.limits
-            .create(Some(user.id), call(&ctx)?.ip, input.links.len().max(1))?;
+        self.limits.create(user.id, input.links.len().max(1))?;
         let hashes = input.links.iter().filter(|l| is_set(&l.password)).count();
         self.limits.hashes(user.id, hashes)?;
         self.run_with(hashes > 0, move |c| usecase::import(c, &user, input))

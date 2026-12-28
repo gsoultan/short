@@ -20,8 +20,8 @@ const PHISHING_LIST: &str =
 pub struct Config {
     /// Where people reach the server (`BASE_URL`).
     pub site: Site,
-    /// Who may use it (`ALLOW_SIGN_UP`, `ALLOW_ANONYMOUS`), where that is
-    /// not left to its admin.
+    /// Who may use it (`ALLOW_SIGN_UP`), where that is not left to
+    /// its admin.
     pub fixed: Fixed,
     /// Where it listens (`LISTEN`).
     pub listen: SocketAddr,
@@ -109,7 +109,6 @@ impl Config {
             site: Site { host, https },
             fixed: Fixed {
                 sign_up: flag("ALLOW_SIGN_UP")?,
-                anonymous: flag("ALLOW_ANONYMOUS")?,
             },
             listen: addr("LISTEN", Some("0.0.0.0:8080"))?.ok_or_else(|| bad("LISTEN", "set"))?,
             data: var("DATA_DIR").unwrap_or_else(|| "data".to_owned()).into(),
