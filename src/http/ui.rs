@@ -78,7 +78,14 @@ fn accepts_gzip(req: &Request<'_>) -> bool {
 /// The app's page, for every address the app itself routes.
 pub fn app(req: &Request<'_>) -> Response {
     match files().get("index.html") {
-        Some(f) => serve(req, f, "no-cache").header("content-security-policy", POLICY),
+        Some(f) => serve(req, f, "no-cache")
+            .header("content-security-policy", POLICY)
+            .header("referrer-policy", "same-origin")
+            .header("cross-origin-opener-policy", "same-origin")
+            .header(
+                "permissions-policy",
+                "camera=(), geolocation=(), microphone=()",
+            ),
         None => Response::new(StatusCode::NOT_FOUND).body(
             "The web app is not in this build. Run `bun run build` in web/, then build again.\n",
         ),

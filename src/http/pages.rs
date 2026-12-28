@@ -106,6 +106,8 @@ pub enum Problem {
     Wrong,
     /// There were too many tries.
     Locked,
+    /// There were too many tries for all links together.
+    Busy,
 }
 
 /// Ask for a link's password.
@@ -120,6 +122,10 @@ pub fn password(link: &str, problem: Problem) -> Response {
         Problem::Locked => (
             StatusCode::TOO_MANY_REQUESTS,
             "Too many tries. You can try again in 15 minutes.",
+        ),
+        Problem::Busy => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many tries. Wait a minute, then try again.",
         ),
     };
     let off = if problem == Problem::Locked {

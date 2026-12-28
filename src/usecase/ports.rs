@@ -91,7 +91,8 @@ pub trait Links {
     /// How many links `owner` has and how many are blocked, with the most
     /// clicked one.
     fn overview(&self, owner: i64) -> Result<(Overview, Option<LinkRow>)>;
-    /// Links after `id`, for scanning them all.
+    /// Links after `id`, for scanning them all. Deleted ones too, since
+    /// they can be brought back.
     fn links_after(&self, id: i64, limit: i64) -> Result<Vec<LinkRow>>;
     /// Block or unblock a link.
     fn set_blocked(&self, id: i64, blocked: bool) -> Result<()>;
@@ -117,6 +118,8 @@ pub trait Accounts {
     fn account_by_email(&self, email: &str) -> Result<Option<AccountRow>>;
     /// The settings of an account.
     fn account(&self, user: i64) -> Result<Option<Account>>;
+    /// Change the password, and end every session but `keep`.
+    fn set_password(&self, user: i64, password_hash: &str, keep: &[u8; 32]) -> Result<()>;
     /// Change how long clicks are kept.
     fn set_retention(&self, user: i64, days: i32) -> Result<()>;
     /// Start a session.

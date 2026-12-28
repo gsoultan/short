@@ -64,6 +64,44 @@ macro_rules! hide_password {
 }
 hide_password!(SignUp, SignIn);
 
+/// Changes the account's password. Every other session ends; API keys
+/// keep working.
+#[derive(Clone, Default, PartialEq, Message)]
+pub struct ChangePassword {
+    /// The password now.
+    #[proto(1)]
+    pub current: String,
+    /// The new password.
+    #[proto(2)]
+    pub password: String,
+}
+
+impl std::fmt::Debug for ChangePassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChangePassword").finish_non_exhaustive()
+    }
+}
+
+/// What is wrong with a new password.
+fn password_problem(password: &str) -> Option<&'static str> {
+    if password.chars().count() < MIN_PASSWORD {
+        Some("Use at least 10 characters.")
+    } else if password.len() > MAX_PASSWORD {
+        Some("Use at most 256 characters.")
+    } else {
+        None
+    }
+}
+
+impl Validate for ChangePassword {
+    fn validate(&self) -> Result<()> {
+        match password_problem(&self.password) {
+            Some(p) => Err(Error::invalid(p, [("password", p)])),
+            None => Ok(()),
+        }
+    }
+}
+
 fn email_ok(s: &str) -> bool {
     let Some((name, host)) = s.split_once('@') else {
         return false;
@@ -83,10 +121,8 @@ impl Validate for SignUp {
         if !email_ok(&self.email) {
             fields.push(("email", "Enter an email address, like you@example.com."));
         }
-        if self.password.chars().count() < MIN_PASSWORD {
-            fields.push(("password", "Use at least 10 characters."));
-        } else if self.password.len() > MAX_PASSWORD {
-            fields.push(("password", "Use at most 256 characters."));
+        if let Some(p) = password_problem(&self.password) {
+            fields.push(("password", p));
         }
         if fields.is_empty() {
             Ok(())

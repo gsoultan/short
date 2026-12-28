@@ -80,7 +80,7 @@ impl Clicks {
                 ..Options::default()
             };
             let path = dir.join(format!("{days}d"));
-            std::fs::create_dir_all(&path).map_err(Error::internal)?;
+            super::private_folder(&path).map_err(Error::internal)?;
             dbs.push((
                 days,
                 Talus::open_with(RealEnv, &path, options).map_err(talus)?,

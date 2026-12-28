@@ -88,6 +88,27 @@ test('settings are kept', async ({ app }) => {
   await expect(app.getByRole('combobox', { name: 'Keep click history for' })).toHaveValue('2 years');
 });
 
+test('change the password', async ({ app, call }) => {
+  await app.getByRole('link', { name: 'Settings' }).click();
+  const { email } = await call('GetAccount');
+  const old = await app.context().storageState();
+  await app.getByRole('button', { name: 'Change password' }).click();
+  const form = app.getByRole('form', { name: 'Change password' });
+  await form.getByLabel('Current password').fill('not this one');
+  await form.getByLabel('New password').fill('short');
+  await form.getByRole('button', { name: 'Save password' }).click();
+  await expect(form.getByText('Use at least 10 characters.')).toBeVisible();
+  await form.getByLabel('New password').fill('battery staple');
+  await form.getByRole('button', { name: 'Save password' }).click();
+  await expect(form.getByText('That isn’t your password now.')).toBeVisible();
+  await form.getByLabel('Current password').fill('correct horse');
+  await form.getByRole('button', { name: 'Save password' }).click();
+  await said(app, 'Changed your password');
+  await expect(form).toHaveCount(0);
+  expect(old.cookies).toEqual((await app.context().storageState()).cookies);
+  await call('SignIn', { email, password: 'battery staple' });
+});
+
 test('a session that ended leads to signing in', async ({ app }) => {
   await app.waitForLoadState('networkidle');
   await app.context().clearCookies();
