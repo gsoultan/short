@@ -142,13 +142,18 @@ const settings = createRoute({
   path: '/app/settings',
   component: lazyRouteComponent(() => import('./pages/Settings'), 'Settings'),
 });
+const safety = createRoute({
+  getParentRoute: () => app,
+  path: '/app/safety',
+  component: lazyRouteComponent(() => import('./pages/Safety'), 'Safety'),
+});
 
 export const router = createRouter({
   routeTree: root.addChildren([
     landing,
     signIn,
     setup,
-    app.addChildren([links, clicks, routes, imports, domains, webhooks, apiKeys, settings]),
+    app.addChildren([links, clicks, routes, imports, domains, webhooks, apiKeys, settings, safety]),
   ]),
   defaultPreload: 'intent',
   scrollRestoration: true,
