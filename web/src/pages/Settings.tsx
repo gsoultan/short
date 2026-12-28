@@ -1,10 +1,11 @@
-import { Button, Card, SegmentedControl, Select, Switch } from '@mantine/core';
+import { Button, Card, PasswordInput, SegmentedControl, Select, Switch } from '@mantine/core';
 import { useQuery } from '@connectrpc/connect-query';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link as To } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { api, forget, keepOffline, methods, refresh, useAction } from '../api';
 import { type Look, useDevice, useLook } from '../device';
+import { text, useFields } from '../form';
 import { dropMine, useWaiting } from '../queue';
 import { Await, Heading, Page } from '../ui/parts';
 import { tell } from '../ui/tell';
@@ -32,7 +33,47 @@ const PERIODS = [
   { value: '730', label: '2 years' },
 ];
 
+function ChangePassword({ email, close }: { email?: string; close: () => void }) {
+  const { form, props } = useFields({
+    initial: { current: '', password: '' },
+    check: (v) => ({
+      current: v.current ? '' : 'Enter the password you use now.',
+      password: v.password.length >= 10 ? '' : 'Use at least 10 characters.',
+    }),
+    save: async (v) => {
+      await api.changePassword(v);
+      close();
+      tell('Changed your password');
+    },
+  });
+  return (
+    <form {...props} aria-label="Change password" className="flex max-w-[440px] flex-col gap-4 pb-5">
+      {/* Tells password managers whose password this is. */}
+      <input type="text" name="username" autoComplete="username" value={email ?? ''} readOnly hidden />
+      <form.Field name="current">
+        {(f) => <PasswordInput {...text(f)} label="Current password" autoComplete="current-password" autoFocus />}
+      </form.Field>
+      <form.Field name="password">
+        {(f) => <PasswordInput {...text(f)} label="New password" autoComplete="new-password" />}
+      </form.Field>
+      <div className="flex gap-3">
+        <form.Subscribe selector={(s) => s.isSubmitting}>
+          {(busy) => (
+            <Button type="submit" loading={busy}>
+              Save password
+            </Button>
+          )}
+        </form.Subscribe>
+        <Button variant="default" onClick={close}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function Settings() {
+  const [changing, setChanging] = useState(false);
   const [look] = useLook();
   const { offline, installer, set } = useDevice();
   const installed = useMediaQuery('(display-mode: standalone)', false, { getInitialValueInEffect: false });
@@ -135,6 +176,17 @@ export function Settings() {
             Sign out
           </Button>
         </Row>
+        <Row
+          name="Password"
+          about="Changing it signs you out on every other device. API keys keep working, so turn off any you don’t recognise."
+        >
+          {!changing && (
+            <Button variant="default" onClick={() => setChanging(true)}>
+              Change password
+            </Button>
+          )}
+        </Row>
+        {changing && <ChangePassword email={account.data?.email} close={() => setChanging(false)} />}
       </Section>
     </Page>
   );

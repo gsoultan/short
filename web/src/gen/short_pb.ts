@@ -13,7 +13,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file short.proto.
  */
 export const file_short: GenFile = /*@__PURE__*/
-  fileDesc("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cnQuU2hhcmUSJAoHdGFyZ2V0cxgIIAMoCzITLnNob3J0LlRhcmdldENsaWNrcyKPAQoGVGFyZ2V0Eg8KAmlkGAEgASgDSACIAQESCwoDdXJsGAIgASgJEhQKB2NvdW50cnkYAyABKAlIAYgBARITCgZkZXZpY2UYBCABKAlIAogBARITCgZ3ZWlnaHQYBSABKAVIA4gBAUIFCgNfaWRCCgoIX2NvdW50cnlCCQoHX2RldmljZUIJCgdfd2VpZ2h0IkMKDFRhcmdldENsaWNrcxIRCgl0YXJnZXRfaWQYASABKAMSDgoGY2xpY2tzGAIgASgDEhAKCHZpc2l0b3JzGAMgASgDIioKClRhcmdldExpc3QSHAoFaXRlbXMYASADKAsyDS5zaG9ydC5UYXJnZXQiIQoLVGVzdFdlYmhvb2sSEgoKd2ViaG9va19pZBgBIAEoAyLTAQoKVXBkYXRlTGluaxIKCgJpZBgBIAEoAxIQCgN1cmwYAiABKAlIAIgBARIXCgpleHBpcmVzX2F0GAMgASgDSAGIAQESFQoIcGFzc3dvcmQYBCABKAlIAogBARITCgZ3ZWlnaHQYBSABKAVIA4gBARInCgd0YXJnZXRzGAYgASgLMhEuc2hvcnQuVGFyZ2V0TGlzdEgEiAEBQgYKBF91cmxCDQoLX2V4cGlyZXNfYXRCCwoJX3Bhc3N3b3JkQgkKB193ZWlnaHRCCgoIX3RhcmdldHMiKAoOVXBkYXRlU2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUiRwoHV2ViaG9vaxIKCgJpZBgBIAEoAxILCgN1cmwYAiABKAkSDwoHZmFpbGluZxgDIAEoCBISCgpjcmVhdGVkX2F0GAQgASgDIiwKCFdlYmhvb2tzEiAKCHdlYmhvb2tzGAEgAygLMg4uc2hvcnQuV2ViaG9vazKKDAoMU2hvcnRTZXJ2aWNlEioKB0dldFNpdGUSDi5zaG9ydC5HZXRTaXRlGg8uc2hvcnQuU2l0ZUluZm8SJwoGU2lnblVwEg0uc2hvcnQuU2lnblVwGg4uc2hvcnQuQWNjb3VudBInCgZTaWduSW4SDS5zaG9ydC5TaWduSW4aDi5zaG9ydC5BY2NvdW50EiYKB1NpZ25PdXQSDi5zaG9ydC5TaWduT3V0Ggsuc2hvcnQuRG9uZRIvCgpHZXRBY2NvdW50EhEuc2hvcnQuR2V0QWNjb3VudBoOLnNob3J0LkFjY291bnQSNwoOVXBkYXRlU2V0dGluZ3MSFS5zaG9ydC5VcGRhdGVTZXR0aW5ncxoOLnNob3J0LkFjY291bnQSLgoLU2hvcnRlbkxpbmsSEi5zaG9ydC5TaG9ydGVuTGluaxoLLnNob3J0LkxpbmsSLgoJTGlzdExpbmtzEhAuc2hvcnQuTGlzdExpbmtzGg8uc2hvcnQuTGlua1BhZ2USJgoHR2V0TGluaxIOLnNob3J0LkdldExpbmsaCy5zaG9ydC5MaW5rEiwKClVwZGF0ZUxpbmsSES5zaG9ydC5VcGRhdGVMaW5rGgsuc2hvcnQuTGluaxIsCgpEZWxldGVMaW5rEhEuc2hvcnQuRGVsZXRlTGluaxoLLnNob3J0LkRvbmUSLgoLUmVzdG9yZUxpbmsSEi5zaG9ydC5SZXN0b3JlTGluaxoLLnNob3J0LkRvbmUSMgoLSW1wb3J0TGlua3MSEi5zaG9ydC5JbXBvcnRMaW5rcxoPLnNob3J0LkltcG9ydGVkEikKCEdldFN0YXRzEg8uc2hvcnQuR2V0U3RhdHMaDC5zaG9ydC5TdGF0cxIyCgtHZXRPdmVydmlldxISLnNob3J0LkdldE92ZXJ2aWV3Gg8uc2hvcnQuT3ZlcnZpZXcSLAoJR2V0UXJDb2RlEhAuc2hvcnQuR2V0UXJDb2RlGg0uc2hvcnQuUXJDb2RlEjEKC0xpc3RBcGlLZXlzEhIuc2hvcnQuTGlzdEFwaUtleXMaDi5zaG9ydC5BcGlLZXlzEjkKDENyZWF0ZUFwaUtleRITLnNob3J0LkNyZWF0ZUFwaUtleRoULnNob3J0LkNyZWF0ZWRBcGlLZXkSMAoMUmV2b2tlQXBpS2V5EhMuc2hvcnQuUmV2b2tlQXBpS2V5Ggsuc2hvcnQuRG9uZRIyCg1SZXN0b3JlQXBpS2V5EhQuc2hvcnQuUmVzdG9yZUFwaUtleRoLLnNob3J0LkRvbmUSMQoLTGlzdERvbWFpbnMSEi5zaG9ydC5MaXN0RG9tYWlucxoOLnNob3J0LkRvbWFpbnMSLAoJQWRkRG9tYWluEhAuc2hvcnQuQWRkRG9tYWluGg0uc2hvcnQuRG9tYWluEjAKC0NoZWNrRG9tYWluEhIuc2hvcnQuQ2hlY2tEb21haW4aDS5zaG9ydC5Eb21haW4SMAoMUmVtb3ZlRG9tYWluEhMuc2hvcnQuUmVtb3ZlRG9tYWluGgsuc2hvcnQuRG9uZRI0CgxMaXN0V2ViaG9va3MSEy5zaG9ydC5MaXN0V2ViaG9va3MaDy5zaG9ydC5XZWJob29rcxI8Cg1DcmVhdGVXZWJob29rEhQuc2hvcnQuQ3JlYXRlV2ViaG9vaxoVLnNob3J0LkNyZWF0ZWRXZWJob29rEjIKDURlbGV0ZVdlYmhvb2sSFC5zaG9ydC5EZWxldGVXZWJob29rGgsuc2hvcnQuRG9uZRI0Cg5SZXN0b3JlV2ViaG9vaxIVLnNob3J0LlJlc3RvcmVXZWJob29rGgsuc2hvcnQuRG9uZRI6Cg5MaXN0RGVsaXZlcmllcxIVLnNob3J0Lkxpc3REZWxpdmVyaWVzGhEuc2hvcnQuRGVsaXZlcmllcxIuCgtUZXN0V2ViaG9vaxISLnNob3J0LlRlc3RXZWJob29rGgsuc2hvcnQuRG9uZRIyCg1SZXRyeURlbGl2ZXJ5EhQuc2hvcnQuUmV0cnlEZWxpdmVyeRoLLnNob3J0LkRvbmViBnByb3RvMw");
+  fileDesc("CgtzaG9ydC5wcm90bxIFc2hvcnQiMAoHQWNjb3VudBINCgVlbWFpbBgBIAEoCRIWCg5yZXRlbnRpb25fZGF5cxgCIAEoBSIZCglBZGREb21haW4SDAoEaG9zdBgBIAEoCSJcCgZBcGlLZXkSCgoCaWQYASABKAMSDAoEbmFtZRgCIAEoCRIOCgZwcmVmaXgYAyABKAkSFAoMbGFzdF91c2VkX2F0GAQgASgDEhIKCmNyZWF0ZWRfYXQYBSABKAMiJgoHQXBpS2V5cxIbCgRrZXlzGAEgAygLMg0uc2hvcnQuQXBpS2V5IjMKDkNoYW5nZVBhc3N3b3JkEg8KB2N1cnJlbnQYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiGQoLQ2hlY2tEb21haW4SCgoCaWQYASABKAMiHAoMQ3JlYXRlQXBpS2V5EgwKBG5hbWUYASABKAkiHAoNQ3JlYXRlV2ViaG9vaxILCgN1cmwYASABKAkiSAoNQ3JlYXRlZEFwaUtleRIfCgNrZXkYASABKAsyDS5zaG9ydC5BcGlLZXlIAIgBARIOCgZzZWNyZXQYAiABKAlCBgoEX2tleSJSCg5DcmVhdGVkV2ViaG9vaxIkCgd3ZWJob29rGAEgASgLMg4uc2hvcnQuV2ViaG9va0gAiAEBEg4KBnNlY3JldBgCIAEoCUIKCghfd2ViaG9vayIkCgNEYXkSDQoFc3RhcnQYASABKAMSDgoGY2xpY2tzGAIgASgDIhgKCkRlbGV0ZUxpbmsSCgoCaWQYASABKAMiGwoNRGVsZXRlV2ViaG9vaxIKCgJpZBgBIAEoAyIxCgpEZWxpdmVyaWVzEiMKCmRlbGl2ZXJpZXMYASADKAsyDy5zaG9ydC5EZWxpdmVyeSKwAQoIRGVsaXZlcnkSCgoCaWQYASABKAMSDAoEbGluaxgCIAEoCRIOCgZjbGlja3MYAyABKAMSDgoGc3RhdHVzGAQgASgJEhAKCGF0dGVtcHRzGAUgASgFEhcKD3Jlc3BvbnNlX3N0YXR1cxgGIAEoBRINCgVlcnJvchgHIAEoCRISCgpjcmVhdGVkX2F0GAggASgDEg8KB25leHRfYXQYCSABKAMSCwoDdXJsGAogASgJIpMBCgZEb21haW4SCgoCaWQYASABKAMSDAoEaG9zdBgCIAEoCRIQCgh2ZXJpZmllZBgDIAEoCBITCgtyZWNvcmRfbmFtZRgEIAEoCRIUCgxyZWNvcmRfdmFsdWUYBSABKAkSDQoFbGlua3MYBiABKAMSEgoKY2hlY2tlZF9hdBgHIAEoAxIPCgdwcm9ibGVtGAggASgJIikKB0RvbWFpbnMSHgoHZG9tYWlucxgBIAMoCzINLnNob3J0LkRvbWFpbiIGCgREb25lIgwKCkdldEFjY291bnQiFQoHR2V0TGluaxIKCgJpZBgBIAEoAyINCgtHZXRPdmVydmlldyInCglHZXRRckNvZGUSDAoEY29kZRgBIAEoCRIMCgRob3N0GAIgASgJIgkKB0dldFNpdGUiJAoIR2V0U3RhdHMSCgoCaWQYASABKAMSDAoEZGF5cxgCIAEoBSIwCgtJbXBvcnRMaW5rcxIhCgVsaW5rcxgBIAMoCzISLnNob3J0LlNob3J0ZW5MaW5rIiwKCEltcG9ydGVkEiAKBHJvd3MYASADKAsyEi5zaG9ydC5JbXBvcnRlZFJvdyIvCgtJbXBvcnRlZFJvdxIRCglzaG9ydF91cmwYASABKAkSDQoFZXJyb3IYAiABKAki7AEKBExpbmsSCgoCaWQYASABKAMSDAoEY29kZRgCIAEoCRIMCgRob3N0GAMgASgJEhEKCXNob3J0X3VybBgEIAEoCRILCgN1cmwYBSABKAkSDgoGc3RhdHVzGAYgASgJEg4KBmNsaWNrcxgHIAEoAxISCgpleHBpcmVzX2F0GAggASgDEhQKDGhhc19wYXNzd29yZBgJIAEoCBISCgpjcmVhdGVkX2F0GAogASgDEg4KBndlaWdodBgLIAEoBRIeCgd0YXJnZXRzGAwgAygLMg0uc2hvcnQuVGFyZ2V0Eg4KBnJlY2VudBgNIAMoAyI0CghMaW5rUGFnZRIaCgVsaW5rcxgBIAMoCzILLnNob3J0LkxpbmsSDAoEbmV4dBgCIAEoCSINCgtMaXN0QXBpS2V5cyIQCg5MaXN0RGVsaXZlcmllcyINCgtMaXN0RG9tYWlucyJXCglMaXN0TGlua3MSDQoFcXVlcnkYASABKAkSDgoGc3RhdHVzGAIgASgJEgwKBHNvcnQYAyABKAkSDgoGY3Vyc29yGAQgASgJEg0KBWxpbWl0GAUgASgFIg4KDExpc3RXZWJob29rcyJQCghPdmVydmlldxINCgVsaW5rcxgBIAEoAxISCgpjbGlja3NfMzBkGAIgASgDEhAKCHRvcF9saW5rGAMgASgJEg8KB2Jsb2NrZWQYBCABKAMiFQoGUXJDb2RlEgsKA3N2ZxgBIAEoCSIaCgxSZW1vdmVEb21haW4SCgoCaWQYASABKAMiGwoNUmVzdG9yZUFwaUtleRIKCgJpZBgBIAEoAyIZCgtSZXN0b3JlTGluaxIKCgJpZBgBIAEoAyIcCg5SZXN0b3JlV2ViaG9vaxIKCgJpZBgBIAEoAyIbCg1SZXRyeURlbGl2ZXJ5EgoKAmlkGAEgASgDIhoKDFJldm9rZUFwaUtleRIKCgJpZBgBIAEoAyIlCgVTaGFyZRIMCgRuYW1lGAEgASgJEg4KBmNsaWNrcxgCIAEoAyKdAgoLU2hvcnRlbkxpbmsSCwoDdXJsGAEgASgJEhIKBWFsaWFzGAIgASgJSACIAQESEQoEaG9zdBgDIAEoCUgBiAEBEhcKCmV4cGlyZXNfYXQYBCABKANIAogBARIVCghwYXNzd29yZBgFIAEoCUgDiAEBEhMKBndlaWdodBgGIAEoBUgEiAEBEicKB3RhcmdldHMYByABKAsyES5zaG9ydC5UYXJnZXRMaXN0SAWIAQESFwoKcmVxdWVzdF9pZBgIIAEoCUgGiAEBQggKBl9hbGlhc0IHCgVfaG9zdEINCgtfZXhwaXJlc19hdEILCglfcGFzc3dvcmRCCQoHX3dlaWdodEIKCghfdGFyZ2V0c0INCgtfcmVxdWVzdF9pZCIpCgZTaWduSW4SDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiCQoHU2lnbk91dCIpCgZTaWduVXASDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiYQoIU2l0ZUluZm8SDAoEaG9zdBgBIAEoCRIXCg9hbGxvd19hbm9ueW1vdXMYAiABKAgSFwoPa25vd3NfY291bnRyaWVzGAMgASgIEhUKDWFsbG93X3NpZ25fdXAYBCABKAgi6gEKBVN0YXRzEg4KBmNsaWNrcxgBIAEoAxIQCgh2aXNpdG9ycxgCIAEoAxIYCgRkYXlzGAMgAygLMgouc2hvcnQuRGF5Eh8KCXJlZmVycmVycxgEIAMoCzIMLnNob3J0LlNoYXJlEh8KCWNvdW50cmllcxgFIAMoCzIMLnNob3J0LlNoYXJlEh0KB2RldmljZXMYBiADKAsyDC5zaG9ydC5TaGFyZRIeCghicm93c2VycxgHIAMoCzIMLnNob3J0LlNoYXJlEiQKB3RhcmdldHMYCCADKAsyEy5zaG9ydC5UYXJnZXRDbGlja3MijwEKBlRhcmdldBIPCgJpZBgBIAEoA0gAiAEBEgsKA3VybBgCIAEoCRIUCgdjb3VudHJ5GAMgASgJSAGIAQESEwoGZGV2aWNlGAQgASgJSAKIAQESEwoGd2VpZ2h0GAUgASgFSAOIAQFCBQoDX2lkQgoKCF9jb3VudHJ5QgkKB19kZXZpY2VCCQoHX3dlaWdodCJDCgxUYXJnZXRDbGlja3MSEQoJdGFyZ2V0X2lkGAEgASgDEg4KBmNsaWNrcxgCIAEoAxIQCgh2aXNpdG9ycxgDIAEoAyIqCgpUYXJnZXRMaXN0EhwKBWl0ZW1zGAEgAygLMg0uc2hvcnQuVGFyZ2V0IiEKC1Rlc3RXZWJob29rEhIKCndlYmhvb2tfaWQYASABKAMi0wEKClVwZGF0ZUxpbmsSCgoCaWQYASABKAMSEAoDdXJsGAIgASgJSACIAQESFwoKZXhwaXJlc19hdBgDIAEoA0gBiAEBEhUKCHBhc3N3b3JkGAQgASgJSAKIAQESEwoGd2VpZ2h0GAUgASgFSAOIAQESJwoHdGFyZ2V0cxgGIAEoCzIRLnNob3J0LlRhcmdldExpc3RIBIgBAUIGCgRfdXJsQg0KC19leHBpcmVzX2F0QgsKCV9wYXNzd29yZEIJCgdfd2VpZ2h0QgoKCF90YXJnZXRzIigKDlVwZGF0ZVNldHRpbmdzEhYKDnJldGVudGlvbl9kYXlzGAEgASgFIkcKB1dlYmhvb2sSCgoCaWQYASABKAMSCwoDdXJsGAIgASgJEg8KB2ZhaWxpbmcYAyABKAgSEgoKY3JlYXRlZF9hdBgEIAEoAyIsCghXZWJob29rcxIgCgh3ZWJob29rcxgBIAMoCzIOLnNob3J0LldlYmhvb2sywAwKDFNob3J0U2VydmljZRIqCgdHZXRTaXRlEg4uc2hvcnQuR2V0U2l0ZRoPLnNob3J0LlNpdGVJbmZvEicKBlNpZ25VcBINLnNob3J0LlNpZ25VcBoOLnNob3J0LkFjY291bnQSJwoGU2lnbkluEg0uc2hvcnQuU2lnbkluGg4uc2hvcnQuQWNjb3VudBImCgdTaWduT3V0Eg4uc2hvcnQuU2lnbk91dBoLLnNob3J0LkRvbmUSLwoKR2V0QWNjb3VudBIRLnNob3J0LkdldEFjY291bnQaDi5zaG9ydC5BY2NvdW50EjQKDkNoYW5nZVBhc3N3b3JkEhUuc2hvcnQuQ2hhbmdlUGFzc3dvcmQaCy5zaG9ydC5Eb25lEjcKDlVwZGF0ZVNldHRpbmdzEhUuc2hvcnQuVXBkYXRlU2V0dGluZ3MaDi5zaG9ydC5BY2NvdW50Ei4KC1Nob3J0ZW5MaW5rEhIuc2hvcnQuU2hvcnRlbkxpbmsaCy5zaG9ydC5MaW5rEi4KCUxpc3RMaW5rcxIQLnNob3J0Lkxpc3RMaW5rcxoPLnNob3J0LkxpbmtQYWdlEiYKB0dldExpbmsSDi5zaG9ydC5HZXRMaW5rGgsuc2hvcnQuTGluaxIsCgpVcGRhdGVMaW5rEhEuc2hvcnQuVXBkYXRlTGluaxoLLnNob3J0LkxpbmsSLAoKRGVsZXRlTGluaxIRLnNob3J0LkRlbGV0ZUxpbmsaCy5zaG9ydC5Eb25lEi4KC1Jlc3RvcmVMaW5rEhIuc2hvcnQuUmVzdG9yZUxpbmsaCy5zaG9ydC5Eb25lEjIKC0ltcG9ydExpbmtzEhIuc2hvcnQuSW1wb3J0TGlua3MaDy5zaG9ydC5JbXBvcnRlZBIpCghHZXRTdGF0cxIPLnNob3J0LkdldFN0YXRzGgwuc2hvcnQuU3RhdHMSMgoLR2V0T3ZlcnZpZXcSEi5zaG9ydC5HZXRPdmVydmlldxoPLnNob3J0Lk92ZXJ2aWV3EiwKCUdldFFyQ29kZRIQLnNob3J0LkdldFFyQ29kZRoNLnNob3J0LlFyQ29kZRIxCgtMaXN0QXBpS2V5cxISLnNob3J0Lkxpc3RBcGlLZXlzGg4uc2hvcnQuQXBpS2V5cxI5CgxDcmVhdGVBcGlLZXkSEy5zaG9ydC5DcmVhdGVBcGlLZXkaFC5zaG9ydC5DcmVhdGVkQXBpS2V5EjAKDFJldm9rZUFwaUtleRITLnNob3J0LlJldm9rZUFwaUtleRoLLnNob3J0LkRvbmUSMgoNUmVzdG9yZUFwaUtleRIULnNob3J0LlJlc3RvcmVBcGlLZXkaCy5zaG9ydC5Eb25lEjEKC0xpc3REb21haW5zEhIuc2hvcnQuTGlzdERvbWFpbnMaDi5zaG9ydC5Eb21haW5zEiwKCUFkZERvbWFpbhIQLnNob3J0LkFkZERvbWFpbhoNLnNob3J0LkRvbWFpbhIwCgtDaGVja0RvbWFpbhISLnNob3J0LkNoZWNrRG9tYWluGg0uc2hvcnQuRG9tYWluEjAKDFJlbW92ZURvbWFpbhITLnNob3J0LlJlbW92ZURvbWFpbhoLLnNob3J0LkRvbmUSNAoMTGlzdFdlYmhvb2tzEhMuc2hvcnQuTGlzdFdlYmhvb2tzGg8uc2hvcnQuV2ViaG9va3MSPAoNQ3JlYXRlV2ViaG9vaxIULnNob3J0LkNyZWF0ZVdlYmhvb2saFS5zaG9ydC5DcmVhdGVkV2ViaG9vaxIyCg1EZWxldGVXZWJob29rEhQuc2hvcnQuRGVsZXRlV2ViaG9vaxoLLnNob3J0LkRvbmUSNAoOUmVzdG9yZVdlYmhvb2sSFS5zaG9ydC5SZXN0b3JlV2ViaG9vaxoLLnNob3J0LkRvbmUSOgoOTGlzdERlbGl2ZXJpZXMSFS5zaG9ydC5MaXN0RGVsaXZlcmllcxoRLnNob3J0LkRlbGl2ZXJpZXMSLgoLVGVzdFdlYmhvb2sSEi5zaG9ydC5UZXN0V2ViaG9vaxoLLnNob3J0LkRvbmUSMgoNUmV0cnlEZWxpdmVyeRIULnNob3J0LlJldHJ5RGVsaXZlcnkaCy5zaG9ydC5Eb25lYgZwcm90bzM");
 
 /**
  * @generated from message short.Account
@@ -109,6 +109,28 @@ export const ApiKeysSchema: GenMessage<ApiKeys> = /*@__PURE__*/
   messageDesc(file_short, 3);
 
 /**
+ * @generated from message short.ChangePassword
+ */
+export type ChangePassword = Message<"short.ChangePassword"> & {
+  /**
+   * @generated from field: string current = 1;
+   */
+  current: string;
+
+  /**
+   * @generated from field: string password = 2;
+   */
+  password: string;
+};
+
+/**
+ * Describes the message short.ChangePassword.
+ * Use `create(ChangePasswordSchema)` to create a new message.
+ */
+export const ChangePasswordSchema: GenMessage<ChangePassword> = /*@__PURE__*/
+  messageDesc(file_short, 4);
+
+/**
  * @generated from message short.CheckDomain
  */
 export type CheckDomain = Message<"short.CheckDomain"> & {
@@ -123,7 +145,7 @@ export type CheckDomain = Message<"short.CheckDomain"> & {
  * Use `create(CheckDomainSchema)` to create a new message.
  */
 export const CheckDomainSchema: GenMessage<CheckDomain> = /*@__PURE__*/
-  messageDesc(file_short, 4);
+  messageDesc(file_short, 5);
 
 /**
  * @generated from message short.CreateApiKey
@@ -140,7 +162,7 @@ export type CreateApiKey = Message<"short.CreateApiKey"> & {
  * Use `create(CreateApiKeySchema)` to create a new message.
  */
 export const CreateApiKeySchema: GenMessage<CreateApiKey> = /*@__PURE__*/
-  messageDesc(file_short, 5);
+  messageDesc(file_short, 6);
 
 /**
  * @generated from message short.CreateWebhook
@@ -157,7 +179,7 @@ export type CreateWebhook = Message<"short.CreateWebhook"> & {
  * Use `create(CreateWebhookSchema)` to create a new message.
  */
 export const CreateWebhookSchema: GenMessage<CreateWebhook> = /*@__PURE__*/
-  messageDesc(file_short, 6);
+  messageDesc(file_short, 7);
 
 /**
  * @generated from message short.CreatedApiKey
@@ -179,7 +201,7 @@ export type CreatedApiKey = Message<"short.CreatedApiKey"> & {
  * Use `create(CreatedApiKeySchema)` to create a new message.
  */
 export const CreatedApiKeySchema: GenMessage<CreatedApiKey> = /*@__PURE__*/
-  messageDesc(file_short, 7);
+  messageDesc(file_short, 8);
 
 /**
  * @generated from message short.CreatedWebhook
@@ -201,7 +223,7 @@ export type CreatedWebhook = Message<"short.CreatedWebhook"> & {
  * Use `create(CreatedWebhookSchema)` to create a new message.
  */
 export const CreatedWebhookSchema: GenMessage<CreatedWebhook> = /*@__PURE__*/
-  messageDesc(file_short, 8);
+  messageDesc(file_short, 9);
 
 /**
  * @generated from message short.Day
@@ -223,7 +245,7 @@ export type Day = Message<"short.Day"> & {
  * Use `create(DaySchema)` to create a new message.
  */
 export const DaySchema: GenMessage<Day> = /*@__PURE__*/
-  messageDesc(file_short, 9);
+  messageDesc(file_short, 10);
 
 /**
  * @generated from message short.DeleteLink
@@ -240,7 +262,7 @@ export type DeleteLink = Message<"short.DeleteLink"> & {
  * Use `create(DeleteLinkSchema)` to create a new message.
  */
 export const DeleteLinkSchema: GenMessage<DeleteLink> = /*@__PURE__*/
-  messageDesc(file_short, 10);
+  messageDesc(file_short, 11);
 
 /**
  * @generated from message short.DeleteWebhook
@@ -257,7 +279,7 @@ export type DeleteWebhook = Message<"short.DeleteWebhook"> & {
  * Use `create(DeleteWebhookSchema)` to create a new message.
  */
 export const DeleteWebhookSchema: GenMessage<DeleteWebhook> = /*@__PURE__*/
-  messageDesc(file_short, 11);
+  messageDesc(file_short, 12);
 
 /**
  * @generated from message short.Deliveries
@@ -274,7 +296,7 @@ export type Deliveries = Message<"short.Deliveries"> & {
  * Use `create(DeliveriesSchema)` to create a new message.
  */
 export const DeliveriesSchema: GenMessage<Deliveries> = /*@__PURE__*/
-  messageDesc(file_short, 12);
+  messageDesc(file_short, 13);
 
 /**
  * @generated from message short.Delivery
@@ -336,7 +358,7 @@ export type Delivery = Message<"short.Delivery"> & {
  * Use `create(DeliverySchema)` to create a new message.
  */
 export const DeliverySchema: GenMessage<Delivery> = /*@__PURE__*/
-  messageDesc(file_short, 13);
+  messageDesc(file_short, 14);
 
 /**
  * @generated from message short.Domain
@@ -388,7 +410,7 @@ export type Domain = Message<"short.Domain"> & {
  * Use `create(DomainSchema)` to create a new message.
  */
 export const DomainSchema: GenMessage<Domain> = /*@__PURE__*/
-  messageDesc(file_short, 14);
+  messageDesc(file_short, 15);
 
 /**
  * @generated from message short.Domains
@@ -405,7 +427,7 @@ export type Domains = Message<"short.Domains"> & {
  * Use `create(DomainsSchema)` to create a new message.
  */
 export const DomainsSchema: GenMessage<Domains> = /*@__PURE__*/
-  messageDesc(file_short, 15);
+  messageDesc(file_short, 16);
 
 /**
  * @generated from message short.Done
@@ -418,7 +440,7 @@ export type Done = Message<"short.Done"> & {
  * Use `create(DoneSchema)` to create a new message.
  */
 export const DoneSchema: GenMessage<Done> = /*@__PURE__*/
-  messageDesc(file_short, 16);
+  messageDesc(file_short, 17);
 
 /**
  * @generated from message short.GetAccount
@@ -431,7 +453,7 @@ export type GetAccount = Message<"short.GetAccount"> & {
  * Use `create(GetAccountSchema)` to create a new message.
  */
 export const GetAccountSchema: GenMessage<GetAccount> = /*@__PURE__*/
-  messageDesc(file_short, 17);
+  messageDesc(file_short, 18);
 
 /**
  * @generated from message short.GetLink
@@ -448,7 +470,7 @@ export type GetLink = Message<"short.GetLink"> & {
  * Use `create(GetLinkSchema)` to create a new message.
  */
 export const GetLinkSchema: GenMessage<GetLink> = /*@__PURE__*/
-  messageDesc(file_short, 18);
+  messageDesc(file_short, 19);
 
 /**
  * @generated from message short.GetOverview
@@ -461,7 +483,7 @@ export type GetOverview = Message<"short.GetOverview"> & {
  * Use `create(GetOverviewSchema)` to create a new message.
  */
 export const GetOverviewSchema: GenMessage<GetOverview> = /*@__PURE__*/
-  messageDesc(file_short, 19);
+  messageDesc(file_short, 20);
 
 /**
  * @generated from message short.GetQrCode
@@ -483,7 +505,7 @@ export type GetQrCode = Message<"short.GetQrCode"> & {
  * Use `create(GetQrCodeSchema)` to create a new message.
  */
 export const GetQrCodeSchema: GenMessage<GetQrCode> = /*@__PURE__*/
-  messageDesc(file_short, 20);
+  messageDesc(file_short, 21);
 
 /**
  * @generated from message short.GetSite
@@ -496,7 +518,7 @@ export type GetSite = Message<"short.GetSite"> & {
  * Use `create(GetSiteSchema)` to create a new message.
  */
 export const GetSiteSchema: GenMessage<GetSite> = /*@__PURE__*/
-  messageDesc(file_short, 21);
+  messageDesc(file_short, 22);
 
 /**
  * @generated from message short.GetStats
@@ -518,7 +540,7 @@ export type GetStats = Message<"short.GetStats"> & {
  * Use `create(GetStatsSchema)` to create a new message.
  */
 export const GetStatsSchema: GenMessage<GetStats> = /*@__PURE__*/
-  messageDesc(file_short, 22);
+  messageDesc(file_short, 23);
 
 /**
  * @generated from message short.ImportLinks
@@ -535,7 +557,7 @@ export type ImportLinks = Message<"short.ImportLinks"> & {
  * Use `create(ImportLinksSchema)` to create a new message.
  */
 export const ImportLinksSchema: GenMessage<ImportLinks> = /*@__PURE__*/
-  messageDesc(file_short, 23);
+  messageDesc(file_short, 24);
 
 /**
  * @generated from message short.Imported
@@ -552,7 +574,7 @@ export type Imported = Message<"short.Imported"> & {
  * Use `create(ImportedSchema)` to create a new message.
  */
 export const ImportedSchema: GenMessage<Imported> = /*@__PURE__*/
-  messageDesc(file_short, 24);
+  messageDesc(file_short, 25);
 
 /**
  * @generated from message short.ImportedRow
@@ -574,7 +596,7 @@ export type ImportedRow = Message<"short.ImportedRow"> & {
  * Use `create(ImportedRowSchema)` to create a new message.
  */
 export const ImportedRowSchema: GenMessage<ImportedRow> = /*@__PURE__*/
-  messageDesc(file_short, 25);
+  messageDesc(file_short, 26);
 
 /**
  * @generated from message short.Link
@@ -651,7 +673,7 @@ export type Link = Message<"short.Link"> & {
  * Use `create(LinkSchema)` to create a new message.
  */
 export const LinkSchema: GenMessage<Link> = /*@__PURE__*/
-  messageDesc(file_short, 26);
+  messageDesc(file_short, 27);
 
 /**
  * @generated from message short.LinkPage
@@ -673,7 +695,7 @@ export type LinkPage = Message<"short.LinkPage"> & {
  * Use `create(LinkPageSchema)` to create a new message.
  */
 export const LinkPageSchema: GenMessage<LinkPage> = /*@__PURE__*/
-  messageDesc(file_short, 27);
+  messageDesc(file_short, 28);
 
 /**
  * @generated from message short.ListApiKeys
@@ -686,7 +708,7 @@ export type ListApiKeys = Message<"short.ListApiKeys"> & {
  * Use `create(ListApiKeysSchema)` to create a new message.
  */
 export const ListApiKeysSchema: GenMessage<ListApiKeys> = /*@__PURE__*/
-  messageDesc(file_short, 28);
+  messageDesc(file_short, 29);
 
 /**
  * @generated from message short.ListDeliveries
@@ -699,7 +721,7 @@ export type ListDeliveries = Message<"short.ListDeliveries"> & {
  * Use `create(ListDeliveriesSchema)` to create a new message.
  */
 export const ListDeliveriesSchema: GenMessage<ListDeliveries> = /*@__PURE__*/
-  messageDesc(file_short, 29);
+  messageDesc(file_short, 30);
 
 /**
  * @generated from message short.ListDomains
@@ -712,7 +734,7 @@ export type ListDomains = Message<"short.ListDomains"> & {
  * Use `create(ListDomainsSchema)` to create a new message.
  */
 export const ListDomainsSchema: GenMessage<ListDomains> = /*@__PURE__*/
-  messageDesc(file_short, 30);
+  messageDesc(file_short, 31);
 
 /**
  * @generated from message short.ListLinks
@@ -749,7 +771,7 @@ export type ListLinks = Message<"short.ListLinks"> & {
  * Use `create(ListLinksSchema)` to create a new message.
  */
 export const ListLinksSchema: GenMessage<ListLinks> = /*@__PURE__*/
-  messageDesc(file_short, 31);
+  messageDesc(file_short, 32);
 
 /**
  * @generated from message short.ListWebhooks
@@ -762,7 +784,7 @@ export type ListWebhooks = Message<"short.ListWebhooks"> & {
  * Use `create(ListWebhooksSchema)` to create a new message.
  */
 export const ListWebhooksSchema: GenMessage<ListWebhooks> = /*@__PURE__*/
-  messageDesc(file_short, 32);
+  messageDesc(file_short, 33);
 
 /**
  * @generated from message short.Overview
@@ -794,7 +816,7 @@ export type Overview = Message<"short.Overview"> & {
  * Use `create(OverviewSchema)` to create a new message.
  */
 export const OverviewSchema: GenMessage<Overview> = /*@__PURE__*/
-  messageDesc(file_short, 33);
+  messageDesc(file_short, 34);
 
 /**
  * @generated from message short.QrCode
@@ -811,7 +833,7 @@ export type QrCode = Message<"short.QrCode"> & {
  * Use `create(QrCodeSchema)` to create a new message.
  */
 export const QrCodeSchema: GenMessage<QrCode> = /*@__PURE__*/
-  messageDesc(file_short, 34);
+  messageDesc(file_short, 35);
 
 /**
  * @generated from message short.RemoveDomain
@@ -828,7 +850,7 @@ export type RemoveDomain = Message<"short.RemoveDomain"> & {
  * Use `create(RemoveDomainSchema)` to create a new message.
  */
 export const RemoveDomainSchema: GenMessage<RemoveDomain> = /*@__PURE__*/
-  messageDesc(file_short, 35);
+  messageDesc(file_short, 36);
 
 /**
  * @generated from message short.RestoreApiKey
@@ -845,7 +867,7 @@ export type RestoreApiKey = Message<"short.RestoreApiKey"> & {
  * Use `create(RestoreApiKeySchema)` to create a new message.
  */
 export const RestoreApiKeySchema: GenMessage<RestoreApiKey> = /*@__PURE__*/
-  messageDesc(file_short, 36);
+  messageDesc(file_short, 37);
 
 /**
  * @generated from message short.RestoreLink
@@ -862,7 +884,7 @@ export type RestoreLink = Message<"short.RestoreLink"> & {
  * Use `create(RestoreLinkSchema)` to create a new message.
  */
 export const RestoreLinkSchema: GenMessage<RestoreLink> = /*@__PURE__*/
-  messageDesc(file_short, 37);
+  messageDesc(file_short, 38);
 
 /**
  * @generated from message short.RestoreWebhook
@@ -879,7 +901,7 @@ export type RestoreWebhook = Message<"short.RestoreWebhook"> & {
  * Use `create(RestoreWebhookSchema)` to create a new message.
  */
 export const RestoreWebhookSchema: GenMessage<RestoreWebhook> = /*@__PURE__*/
-  messageDesc(file_short, 38);
+  messageDesc(file_short, 39);
 
 /**
  * @generated from message short.RetryDelivery
@@ -896,7 +918,7 @@ export type RetryDelivery = Message<"short.RetryDelivery"> & {
  * Use `create(RetryDeliverySchema)` to create a new message.
  */
 export const RetryDeliverySchema: GenMessage<RetryDelivery> = /*@__PURE__*/
-  messageDesc(file_short, 39);
+  messageDesc(file_short, 40);
 
 /**
  * @generated from message short.RevokeApiKey
@@ -913,7 +935,7 @@ export type RevokeApiKey = Message<"short.RevokeApiKey"> & {
  * Use `create(RevokeApiKeySchema)` to create a new message.
  */
 export const RevokeApiKeySchema: GenMessage<RevokeApiKey> = /*@__PURE__*/
-  messageDesc(file_short, 40);
+  messageDesc(file_short, 41);
 
 /**
  * @generated from message short.Share
@@ -935,7 +957,7 @@ export type Share = Message<"short.Share"> & {
  * Use `create(ShareSchema)` to create a new message.
  */
 export const ShareSchema: GenMessage<Share> = /*@__PURE__*/
-  messageDesc(file_short, 41);
+  messageDesc(file_short, 42);
 
 /**
  * @generated from message short.ShortenLink
@@ -987,7 +1009,7 @@ export type ShortenLink = Message<"short.ShortenLink"> & {
  * Use `create(ShortenLinkSchema)` to create a new message.
  */
 export const ShortenLinkSchema: GenMessage<ShortenLink> = /*@__PURE__*/
-  messageDesc(file_short, 42);
+  messageDesc(file_short, 43);
 
 /**
  * @generated from message short.SignIn
@@ -1009,7 +1031,7 @@ export type SignIn = Message<"short.SignIn"> & {
  * Use `create(SignInSchema)` to create a new message.
  */
 export const SignInSchema: GenMessage<SignIn> = /*@__PURE__*/
-  messageDesc(file_short, 43);
+  messageDesc(file_short, 44);
 
 /**
  * @generated from message short.SignOut
@@ -1022,7 +1044,7 @@ export type SignOut = Message<"short.SignOut"> & {
  * Use `create(SignOutSchema)` to create a new message.
  */
 export const SignOutSchema: GenMessage<SignOut> = /*@__PURE__*/
-  messageDesc(file_short, 44);
+  messageDesc(file_short, 45);
 
 /**
  * @generated from message short.SignUp
@@ -1044,7 +1066,7 @@ export type SignUp = Message<"short.SignUp"> & {
  * Use `create(SignUpSchema)` to create a new message.
  */
 export const SignUpSchema: GenMessage<SignUp> = /*@__PURE__*/
-  messageDesc(file_short, 45);
+  messageDesc(file_short, 46);
 
 /**
  * @generated from message short.SiteInfo
@@ -1064,6 +1086,11 @@ export type SiteInfo = Message<"short.SiteInfo"> & {
    * @generated from field: bool knows_countries = 3;
    */
   knowsCountries: boolean;
+
+  /**
+   * @generated from field: bool allow_sign_up = 4;
+   */
+  allowSignUp: boolean;
 };
 
 /**
@@ -1071,7 +1098,7 @@ export type SiteInfo = Message<"short.SiteInfo"> & {
  * Use `create(SiteInfoSchema)` to create a new message.
  */
 export const SiteInfoSchema: GenMessage<SiteInfo> = /*@__PURE__*/
-  messageDesc(file_short, 46);
+  messageDesc(file_short, 47);
 
 /**
  * @generated from message short.Stats
@@ -1123,7 +1150,7 @@ export type Stats = Message<"short.Stats"> & {
  * Use `create(StatsSchema)` to create a new message.
  */
 export const StatsSchema: GenMessage<Stats> = /*@__PURE__*/
-  messageDesc(file_short, 47);
+  messageDesc(file_short, 48);
 
 /**
  * @generated from message short.Target
@@ -1160,7 +1187,7 @@ export type Target = Message<"short.Target"> & {
  * Use `create(TargetSchema)` to create a new message.
  */
 export const TargetSchema: GenMessage<Target> = /*@__PURE__*/
-  messageDesc(file_short, 48);
+  messageDesc(file_short, 49);
 
 /**
  * @generated from message short.TargetClicks
@@ -1187,7 +1214,7 @@ export type TargetClicks = Message<"short.TargetClicks"> & {
  * Use `create(TargetClicksSchema)` to create a new message.
  */
 export const TargetClicksSchema: GenMessage<TargetClicks> = /*@__PURE__*/
-  messageDesc(file_short, 49);
+  messageDesc(file_short, 50);
 
 /**
  * @generated from message short.TargetList
@@ -1204,7 +1231,7 @@ export type TargetList = Message<"short.TargetList"> & {
  * Use `create(TargetListSchema)` to create a new message.
  */
 export const TargetListSchema: GenMessage<TargetList> = /*@__PURE__*/
-  messageDesc(file_short, 50);
+  messageDesc(file_short, 51);
 
 /**
  * @generated from message short.TestWebhook
@@ -1221,7 +1248,7 @@ export type TestWebhook = Message<"short.TestWebhook"> & {
  * Use `create(TestWebhookSchema)` to create a new message.
  */
 export const TestWebhookSchema: GenMessage<TestWebhook> = /*@__PURE__*/
-  messageDesc(file_short, 51);
+  messageDesc(file_short, 52);
 
 /**
  * @generated from message short.UpdateLink
@@ -1263,7 +1290,7 @@ export type UpdateLink = Message<"short.UpdateLink"> & {
  * Use `create(UpdateLinkSchema)` to create a new message.
  */
 export const UpdateLinkSchema: GenMessage<UpdateLink> = /*@__PURE__*/
-  messageDesc(file_short, 52);
+  messageDesc(file_short, 53);
 
 /**
  * @generated from message short.UpdateSettings
@@ -1280,7 +1307,7 @@ export type UpdateSettings = Message<"short.UpdateSettings"> & {
  * Use `create(UpdateSettingsSchema)` to create a new message.
  */
 export const UpdateSettingsSchema: GenMessage<UpdateSettings> = /*@__PURE__*/
-  messageDesc(file_short, 53);
+  messageDesc(file_short, 54);
 
 /**
  * @generated from message short.Webhook
@@ -1312,7 +1339,7 @@ export type Webhook = Message<"short.Webhook"> & {
  * Use `create(WebhookSchema)` to create a new message.
  */
 export const WebhookSchema: GenMessage<Webhook> = /*@__PURE__*/
-  messageDesc(file_short, 54);
+  messageDesc(file_short, 55);
 
 /**
  * @generated from message short.Webhooks
@@ -1329,7 +1356,7 @@ export type Webhooks = Message<"short.Webhooks"> & {
  * Use `create(WebhooksSchema)` to create a new message.
  */
 export const WebhooksSchema: GenMessage<Webhooks> = /*@__PURE__*/
-  messageDesc(file_short, 55);
+  messageDesc(file_short, 56);
 
 /**
  * @generated from service short.ShortService
@@ -1374,6 +1401,14 @@ export const ShortService: GenService<{
     methodKind: "unary";
     input: typeof GetAccountSchema;
     output: typeof AccountSchema;
+  },
+  /**
+   * @generated from rpc short.ShortService.ChangePassword
+   */
+  changePassword: {
+    methodKind: "unary";
+    input: typeof ChangePasswordSchema;
+    output: typeof DoneSchema;
   },
   /**
    * @generated from rpc short.ShortService.UpdateSettings

@@ -10,6 +10,7 @@ service ShortService {
   rpc SignIn(.short.SignIn) returns (.short.Account);
   rpc SignOut(.short.SignOut) returns (.short.Done);
   rpc GetAccount(.short.GetAccount) returns (.short.Account);
+  rpc ChangePassword(.short.ChangePassword) returns (.short.Done);
   rpc UpdateSettings(.short.UpdateSettings) returns (.short.Account);
   rpc ShortenLink(.short.ShortenLink) returns (.short.Link);
   rpc ListLinks(.short.ListLinks) returns (.short.LinkPage);
@@ -57,6 +58,11 @@ message ApiKey {
 
 message ApiKeys {
   repeated ApiKey keys = 1;
+}
+
+message ChangePassword {
+  string current = 1;
+  string password = 2;
 }
 
 message CheckDomain {
@@ -274,6 +280,7 @@ message SiteInfo {
   string host = 1;
   bool allow_anonymous = 2;
   bool knows_countries = 3;
+  bool allow_sign_up = 4;
 }
 
 message Stats {

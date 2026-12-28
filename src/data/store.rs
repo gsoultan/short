@@ -57,6 +57,8 @@ impl Db {
     /// When the file cannot be used, or an account already verified
     /// `host` as its own domain.
     pub fn open(path: &Path, host: &str) -> Result<Db> {
+        super::private_file(path)
+            .map_err(|e| Error::internal_msg(format!("open {}: {e}", path.display())))?;
         let mut writer = Connection::open(path).map_err(sql)?;
         writer
             .pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
@@ -456,13 +458,7 @@ impl Links for Db {
     }
 
     fn links_after(&self, id: i64, limit: i64) -> Result<Vec<LinkRow>> {
-        self.read(|c| {
-            links_where(
-                c,
-                "WHERE l.id > ?1 AND l.deleted_at IS NULL ORDER BY l.id LIMIT ?2",
-                [id, limit],
-            )
-        })
+        self.read(|c| links_where(c, "WHERE l.id > ?1 ORDER BY l.id LIMIT ?2", [id, limit]))
     }
 
     fn set_blocked(&self, id: i64, blocked: bool) -> Result<()> {
@@ -527,6 +523,20 @@ impl Accounts for Db {
                 },
             )
             .optional()
+        })
+    }
+
+    fn set_password(&self, user: i64, password_hash: &str, keep: &[u8; 32]) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+                params![user, password_hash],
+            )?;
+            tx.execute(
+                "DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2",
+                params![user, keep],
+            )?;
+            Ok(())
         })
     }
 

@@ -10,10 +10,10 @@ use kakarot::{Code, Ctx, Error, Result, auth};
 use kinetio::sync::Semaphore;
 
 use crate::domain::{
-    Account, AddDomain, ApiKeys, CheckDomain, CreateApiKey, CreateWebhook, CreatedApiKey,
-    CreatedWebhook, DeleteLink, DeleteWebhook, Deliveries, Domain, Domains, Done, GetAccount,
-    GetLink, GetOverview, GetQrCode, GetSite, GetStats, ImportLinks, Imported, Link, LinkPage,
-    ListApiKeys, ListDeliveries, ListDomains, ListLinks, ListWebhooks, Overview, QrCode,
+    Account, AddDomain, ApiKeys, ChangePassword, CheckDomain, CreateApiKey, CreateWebhook,
+    CreatedApiKey, CreatedWebhook, DeleteLink, DeleteWebhook, Deliveries, Domain, Domains, Done,
+    GetAccount, GetLink, GetOverview, GetQrCode, GetSite, GetStats, ImportLinks, Imported, Link,
+    LinkPage, ListApiKeys, ListDeliveries, ListDomains, ListLinks, ListWebhooks, Overview, QrCode,
     RemoveDomain, RestoreApiKey, RestoreLink, RestoreWebhook, RetryDelivery, RevokeApiKey,
     ShortenLink, SignIn, SignOut, SignUp, SiteInfo, Stats, TestWebhook, UpdateLink, UpdateSettings,
     User, Webhooks,
@@ -41,6 +41,9 @@ pub trait ShortService {
     /// Read the signed-in account.
     #[grpc]
     async fn get_account(&self, ctx: Ctx, input: GetAccount) -> Result<Account>;
+    /// Change the account's password, and sign out everywhere else.
+    #[grpc]
+    async fn change_password(&self, ctx: Ctx, input: ChangePassword) -> Result<Done>;
     /// Change the account's settings.
     #[grpc]
     async fn update_settings(&self, ctx: Ctx, input: UpdateSettings) -> Result<Account>;
@@ -253,24 +256,37 @@ impl ShortService for Short {
         Ok(SiteInfo {
             host: site.host.clone(),
             allow_anonymous: site.allow_anonymous,
+            allow_sign_up: site.allow_sign_up,
             knows_countries: self.knows_countries,
         })
     }
 
     async fn sign_up(&self, ctx: Ctx, input: SignUp) -> Result<Account> {
+        if !self.core.site.allow_sign_up {
+            let m = "This server isn\u{2019}t taking new accounts.";
+            return Err(Error::new(Code::FORBIDDEN, m));
+        }
         self.limits.sign_up(call(&ctx)?.ip)?;
         let (account, token) = self
             .run_hashing(move |c| usecase::sign_up(c, &input))
             .await?;
+        self.limits.signed_in(&account.email, call(&ctx)?.ip);
         start(&ctx, token)?;
         Ok(account)
     }
 
     async fn sign_in(&self, ctx: Ctx, input: SignIn) -> Result<Account> {
-        self.limits.sign_in(call(&ctx)?.ip)?;
+        let ip = call(&ctx)?.ip;
+        self.limits.sign_in(ip)?;
+        let email = input.email.clone();
+        if !self.limits.is_usual(&email, ip) {
+            self.limits.guess(&email)?;
+        }
         let (account, token) = self
             .run_hashing(move |c| usecase::sign_in(c, &input))
             .await?;
+        self.limits.guessed_right(&email);
+        self.limits.signed_in(&email, ip);
         start(&ctx, token)?;
         Ok(account)
     }
@@ -289,6 +305,19 @@ impl ShortService for Short {
         self.run(move |c| usecase::get_account(c, &user)).await
     }
 
+    async fn change_password(&self, ctx: Ctx, input: ChangePassword) -> Result<Done> {
+        let user = self.changer(&ctx)?;
+        let token = call(&ctx)?.token.clone().unwrap_or_default();
+        // Counted apart from signing in, so that strangers guessing there
+        // cannot keep the owner from changing it.
+        let name = format!("change {}", user.id);
+        self.limits.guess(&name)?;
+        self.run_hashing(move |c| usecase::change_password(c, &user, &token, &input))
+            .await?;
+        self.limits.guessed_right(&name);
+        Ok(Done {})
+    }
+
     async fn update_settings(&self, ctx: Ctx, input: UpdateSettings) -> Result<Account> {
         let user = self.changer(&ctx)?;
         self.run(move |c| usecase::update_settings(c, &user, &input))
@@ -303,6 +332,10 @@ impl ShortService for Short {
         }
         self.limits.create(who.as_ref().map(|u| u.id), call.ip, 1)?;
         let hashes = is_set(&input.password);
+        // Without an account a password is refused before it is hashed.
+        if let Some(u) = who.as_ref() {
+            self.limits.hashes(u.id, usize::from(hashes))?;
+        }
         self.run_with(hashes, move |c| usecase::shorten(c, who.as_ref(), input))
             .await
     }
@@ -323,6 +356,7 @@ impl ShortService for Short {
         let user = user(&ctx)?;
         self.limits.create(Some(user.id), call(&ctx)?.ip, 1)?;
         let hashes = is_set(&input.password);
+        self.limits.hashes(user.id, usize::from(hashes))?;
         self.run_with(hashes, move |c| usecase::update_link(c, &user, input))
             .await
     }
@@ -345,8 +379,9 @@ impl ShortService for Short {
         let user = user(&ctx)?;
         self.limits
             .create(Some(user.id), call(&ctx)?.ip, input.links.len().max(1))?;
-        let hashes = input.links.iter().any(|l| is_set(&l.password));
-        self.run_with(hashes, move |c| usecase::import(c, &user, input))
+        let hashes = input.links.iter().filter(|l| is_set(&l.password)).count();
+        self.limits.hashes(user.id, hashes)?;
+        self.run_with(hashes > 0, move |c| usecase::import(c, &user, input))
             .await
     }
 
