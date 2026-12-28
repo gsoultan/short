@@ -14,9 +14,12 @@ use crate::domain::{
 use crate::usecase::ports::{
     AccountRow, Accounts, Attempt, Domains, DueDelivery, Hooks, LinkFilter, LinkRow, Links,
 };
-use crate::usecase::undo_limit;
+use crate::usecase::{Rules, undo_limit};
 
-const MIGRATIONS: &[M<'_>] = &[M::up(include_str!("../../migrations/001_init.sql"))];
+const MIGRATIONS: &[M<'_>] = &[
+    M::up(include_str!("../../migrations/001_init.sql")),
+    M::up(include_str!("../../migrations/002_admin.sql")),
+];
 
 /// Readers kept open for reuse; more are opened when more are needed.
 const SPARE_READERS: usize = 8;
@@ -185,6 +188,21 @@ impl Db {
             )?;
             Ok(())
         })
+    }
+
+    /// Let the account with `email` change the server's settings, also
+    /// while the server runs; false when there is no such account.
+    ///
+    /// # Errors
+    /// When the database at `path` cannot be changed.
+    pub fn make_admin(path: &Path, email: &str) -> Result<bool> {
+        let conn =
+            Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(sql)?;
+        setup(&conn).map_err(sql)?;
+        let n = conn
+            .execute("UPDATE users SET is_admin = 1 WHERE email = ?1", [email])
+            .map_err(sql)?;
+        Ok(n == 1)
     }
 
     /// Write a complete copy of the database to `to`, while it is in use.
@@ -472,7 +490,76 @@ impl Links for Db {
     }
 }
 
+/// Rules are one byte each in `meta`.
+const SIGN_UP: &str = "allow_sign_up";
+const ANONYMOUS: &str = "allow_anonymous";
+
+fn save_rules(tx: &Transaction<'_>, rules: Rules) -> rusqlite::Result<()> {
+    for (key, on) in [(SIGN_UP, rules.sign_up), (ANONYMOUS, rules.anonymous)] {
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, [u8::from(on)]],
+        )?;
+    }
+    Ok(())
+}
+
+fn any_account(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |r| r.get(0))
+}
+
 impl Accounts for Db {
+    fn has_accounts(&self) -> Result<bool> {
+        self.read(any_account)
+    }
+
+    fn insert_admin(
+        &self,
+        email: &str,
+        password_hash: &str,
+        retention_days: i32,
+        rules: Rules,
+        now: i64,
+    ) -> Result<Option<User>> {
+        self.write(|tx| {
+            if any_account(tx)? {
+                return Ok(None);
+            }
+            tx.execute(
+                "INSERT INTO users (email, password_hash, retention_days, is_admin, created_at)
+                 VALUES (?1, ?2, ?3, 1, ?4)",
+                params![email, password_hash, retention_days, now],
+            )?;
+            let id = tx.last_insert_rowid();
+            save_rules(tx, rules)?;
+            Ok(Some(User {
+                id,
+                email: email.to_owned(),
+            }))
+        })
+    }
+
+    fn rules(&self) -> Result<Option<Rules>> {
+        self.read(|c| {
+            let is_on = |key: &str| {
+                c.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| {
+                    r.get::<_, [u8; 1]>(0)
+                })
+                .optional()
+                .map(|v| v.map(|[on]| on == 1))
+            };
+            Ok(match (is_on(SIGN_UP)?, is_on(ANONYMOUS)?) {
+                (Some(sign_up), Some(anonymous)) => Some(Rules { sign_up, anonymous }),
+                _ => None,
+            })
+        })
+    }
+
+    fn set_rules(&self, rules: Rules) -> Result<()> {
+        self.write(|tx| save_rules(tx, rules))
+    }
+
     fn insert_account(&self, email: &str, password_hash: &str, now: i64) -> Result<Option<User>> {
         self.write(|tx| {
             let n = tx.execute(
@@ -489,7 +576,7 @@ impl Accounts for Db {
     fn account_by_email(&self, email: &str) -> Result<Option<AccountRow>> {
         self.read(|c| {
             c.query_row(
-                "SELECT id, email, password_hash, retention_days FROM users WHERE email = ?1",
+                "SELECT id, email, password_hash, retention_days, is_admin FROM users WHERE email = ?1",
                 [email],
                 |r| {
                     let email: String = r.get(1)?;
@@ -502,6 +589,7 @@ impl Accounts for Db {
                         account: Account {
                             email,
                             retention_days: r.get(3)?,
+                            is_admin: r.get(4)?,
                         },
                     })
                 },
@@ -513,12 +601,13 @@ impl Accounts for Db {
     fn account(&self, user: i64) -> Result<Option<Account>> {
         self.read(|c| {
             c.query_row(
-                "SELECT email, retention_days FROM users WHERE id = ?1",
+                "SELECT email, retention_days, is_admin FROM users WHERE id = ?1",
                 [user],
                 |r| {
                     Ok(Account {
                         email: r.get(0)?,
                         retention_days: r.get(1)?,
+                        is_admin: r.get(2)?,
                     })
                 },
             )

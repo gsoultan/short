@@ -24,6 +24,16 @@ export const Logo = ({ to }: { to: '/' | '/app' }) => (
   </Link>
 );
 
+/** A page with one form and no menu. */
+export const Alone = ({ children }: { children: ReactNode }) => (
+  <div className="flex min-h-dvh flex-col bg-ground">
+    <header className="border-b border-line bg-panel px-5 py-3 sm:px-8">
+      <Logo to="/" />
+    </header>
+    <main className="flex flex-1 items-center justify-center px-5 py-8">{children}</main>
+  </div>
+);
+
 export const Back = (props: { to: '/app' } | { to: '/app/links/$id'; params: { id: string } }) => (
   <Link {...props} className="inline-flex min-h-11 items-center gap-1 self-start font-semibold">
     <Icon name="back" />

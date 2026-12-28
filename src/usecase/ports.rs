@@ -3,6 +3,7 @@
 
 use kakarot::Result;
 
+use super::Rules;
 use crate::domain::{Account, ApiKey, Delivery, Domain, Overview, Stats, Target, User, Webhook};
 
 /// A stored link.
@@ -114,6 +115,22 @@ pub struct AccountRow {
 pub trait Accounts {
     /// Store an account; `None` when the address is taken.
     fn insert_account(&self, email: &str, password_hash: &str, now: i64) -> Result<Option<User>>;
+    /// Whether there is any account.
+    fn has_accounts(&self) -> Result<bool>;
+    /// Store the first account, an admin, with who else may use the
+    /// server; `None` when there is an account already.
+    fn insert_admin(
+        &self,
+        email: &str,
+        password_hash: &str,
+        retention_days: i32,
+        rules: Rules,
+        now: i64,
+    ) -> Result<Option<User>>;
+    /// Who may use the server; `None` when that was never set.
+    fn rules(&self) -> Result<Option<Rules>>;
+    /// Change who may use the server.
+    fn set_rules(&self, rules: Rules) -> Result<()>;
     /// The account with an address.
     fn account_by_email(&self, email: &str) -> Result<Option<AccountRow>>;
     /// The settings of an account.
@@ -235,6 +252,14 @@ pub trait Safety: Send + Sync {
     /// known, because the outside service was not asked or did not
     /// answer. `online` asks it, when there is one.
     fn check(&self, urls: &[&str], online: bool) -> Vec<Option<bool>>;
+}
+
+/// The disk with the server's data.
+pub trait Disk: Send + Sync {
+    /// The folder's whole path.
+    fn folder(&self) -> String;
+    /// Bytes free for it; `None` when not known.
+    fn free(&self) -> Option<i64>;
 }
 
 /// Looks up DNS.

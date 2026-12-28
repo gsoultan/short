@@ -69,11 +69,26 @@ BASE_URL=http://localhost:8080 target/release/short
 
 ### Then
 
-Open `/` to shorten a link, or `/app` to make an account.
+A new server writes a link to its log, such as
+`https://sho.rt/setup#K7QF-9XWM-2HTR`. Open it to make the admin account, check
+where the data is, and choose who else may use the server. Until then nobody can
+make an account, and visitors can shorten links only with `ALLOW_ANONYMOUS=1`.
+The code is new at each start, and `/setup` closes once there is an account.
 
-Anyone who can reach the server can make an account. To keep it to
-yourself, make yours, then start the server with `ALLOW_SIGN_UP=0`. A password can be
-changed under Settings, but not reset, since the server sends no email.
+```sh
+journalctl -u short | grep setup     # or: docker logs short 2>&1 | grep setup
+```
+
+The admin can change those choices under Settings. A password can be changed
+there too, but not reset, since the server sends no email.
+
+A server that had accounts before it had admins stays as it was. To name an
+admin there, or another one on any server:
+
+```sh
+short admin you@example.com          # or: docker exec short short admin you@example.com
+sudo -u short env DATA_DIR=/var/lib/short short admin you@example.com    # with a package
+```
 
 ## Configuration
 
@@ -84,8 +99,8 @@ changed under Settings, but not reset, since the server sends no email.
 | `DATA_DIR` | `data` (`/data` in the image, `/var/lib/short` in the packages) | The folder with everything. |
 | `WORKERS` | all cores | Threads that serve requests. |
 | `TRUST_PROXY` | `0` | Which [proxies](#behind-a-proxy) to believe about a visitor's address: `1`, or a list like `127.0.0.1,cloudflare`. |
-| `ALLOW_ANONYMOUS` | `1` | Whether people without an account may shorten links. |
-| `ALLOW_SIGN_UP` | `1` | Whether people may make an account. Accounts made before keep working. |
+| `ALLOW_ANONYMOUS` | the admin's choice | `1` or `0`: whether people without an account may shorten links. The admin cannot change it then. |
+| `ALLOW_SIGN_UP` | the admin's choice | The same for making an account. Accounts made before keep working. |
 | `GEOIP_DB` | | A country database in MaxMind's format, such as [GeoLite2 Country](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) or [DB-IP Lite](https://db-ip.com/db/download/ip-to-country-lite). Without one, countries are unknown and rules with a country never fit. |
 | `BLOCKLIST_FILE` | | Sites no link may lead to, one host a line. Read again when it changes. |
 | `SAFE_BROWSING_KEY` | | A [Google Safe Browsing](https://developers.google.com/safe-browsing) key. Links are checked when they are made and once a day. The addresses links lead to are sent to Google. |
@@ -201,9 +216,9 @@ https:// {
 - Webhooks never reach private addresses, unless `ALLOW_PRIVATE_WEBHOOKS`
   is on.
 - On a public server, set `SAFE_BROWSING_KEY` or `BLOCKLIST_FILE`: without
-  one, nothing stops people from shortening links to harmful sites. Set
-  `ALLOW_ANONYMOUS=0` if only people with an account should make links, and
-  `ALLOW_SIGN_UP=0` to take no new accounts.
+  one, nothing stops people from shortening links to harmful sites. Under
+  Settings, the admin chooses whether visitors may shorten links and whether
+  anyone may make an account.
 
 ## Back up and restore
 

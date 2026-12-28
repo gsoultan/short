@@ -4,8 +4,9 @@ import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { accountKey, api, forget, methods, queries } from '../api';
 import { text, useFields } from '../form';
+import { emailProblem, newPasswordProblem } from '../lib/check';
 import { flush } from '../queue';
-import { Logo } from '../ui/parts';
+import { Alone } from '../ui/parts';
 
 const route = getRouteApi('/app/sign-in');
 
@@ -20,14 +21,8 @@ export function SignIn() {
   const { form, props } = useFields({
     initial: { email: '', password: '' },
     check: (v) => ({
-      email: /^\S+@\S+\.\S+$/.test(v.email.trim()) ? '' : 'Enter an email address, like you@example.com.',
-      password: joining
-        ? v.password.length >= 10
-          ? ''
-          : 'Use at least 10 characters.'
-        : v.password
-          ? ''
-          : 'Enter your password.',
+      email: emailProblem(v.email),
+      password: joining ? newPasswordProblem(v.password) : v.password ? '' : 'Enter your password.',
     }),
     save: async (v) => {
       const account = await api[joining ? 'signUp' : 'signIn']({ email: v.email.trim(), password: v.password });
@@ -40,47 +35,42 @@ export function SignIn() {
   });
 
   return (
-    <div className="flex min-h-dvh flex-col bg-ground">
-      <header className="border-b border-line bg-panel px-5 py-3 sm:px-8">
-        <Logo to="/" />
-      </header>
-      <main className="flex flex-1 items-center justify-center px-5 py-8">
-        <Card component="form" {...props} px={28} py={32} className="w-full max-w-[440px] gap-5">
-          <Title fz={28}>{title}</Title>
-          <form.Field name="email">
-            {(f) => <TextInput {...text(f)} label="Email" type="email" autoComplete="email" />}
-          </form.Field>
-          <form.Field name="password">
-            {(f) => (
-              <PasswordInput {...text(f)} label="Password" autoComplete={joining ? 'new-password' : 'current-password'} />
-            )}
-          </form.Field>
-          <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(busy) => (
-              <Button type="submit" h={52} loading={busy}>
-                {title}
-              </Button>
-            )}
-          </form.Subscribe>
-          {closed ? (
-            <p className="text-mut">This server isn’t taking new accounts.</p>
-          ) : (
-            <p className="text-mut">
-              {joining ? 'Already have an account?' : 'New here?'}{' '}
-              <button
-                type="button"
-                className="min-h-11 font-bold text-ink underline"
-                onClick={() => {
-                  setJoining(!joining);
-                  form.reset(form.state.values);
-                }}
-              >
-                {joining ? 'Sign in' : 'Create an account'}
-              </button>
-            </p>
+    <Alone>
+      <Card component="form" {...props} px={28} py={32} className="w-full max-w-[440px] gap-5">
+        <Title fz={28}>{title}</Title>
+        <form.Field name="email">
+          {(f) => <TextInput {...text(f)} label="Email" type="email" autoComplete="email" />}
+        </form.Field>
+        <form.Field name="password">
+          {(f) => (
+            <PasswordInput {...text(f)} label="Password" autoComplete={joining ? 'new-password' : 'current-password'} />
           )}
-        </Card>
-      </main>
-    </div>
+        </form.Field>
+        <form.Subscribe selector={(s) => s.isSubmitting}>
+          {(busy) => (
+            <Button type="submit" h={52} loading={busy}>
+              {title}
+            </Button>
+          )}
+        </form.Subscribe>
+        {closed ? (
+          <p className="text-mut">This server isn’t taking new accounts.</p>
+        ) : (
+          <p className="text-mut">
+            {joining ? 'Already have an account?' : 'New here?'}{' '}
+            <button
+              type="button"
+              className="min-h-11 font-bold text-ink underline"
+              onClick={() => {
+                setJoining(!joining);
+                form.reset(form.state.values);
+              }}
+            >
+              {joining ? 'Sign in' : 'Create an account'}
+            </button>
+          </p>
+        )}
+      </Card>
+    </Alone>
   );
 }

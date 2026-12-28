@@ -8,10 +8,6 @@ pub struct Site {
     pub host: String,
     /// Whether it is served over HTTPS.
     pub https: bool,
-    /// Whether visitors without an account may shorten links.
-    pub allow_anonymous: bool,
-    /// Whether anyone may make an account.
-    pub allow_sign_up: bool,
 }
 
 impl Site {
@@ -42,6 +38,9 @@ pub struct SiteInfo {
     /// Whether anyone may make an account.
     #[proto(4)]
     pub allow_sign_up: bool,
+    /// Whether this server is new, and waits for its owner at `/setup`.
+    #[proto(5)]
+    pub needs_setup: bool,
 }
 
 /// A custom domain.

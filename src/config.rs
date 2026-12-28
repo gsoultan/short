@@ -8,12 +8,16 @@ use kakarot::{Code, Error, Result};
 
 use crate::domain::Site;
 use crate::http::client::Trust;
+use crate::usecase::Fixed;
 
 /// The configuration.
 #[derive(Clone, Debug)]
 pub struct Config {
     /// Where people reach the server (`BASE_URL`).
     pub site: Site,
+    /// Who may use it (`ALLOW_SIGN_UP`, `ALLOW_ANONYMOUS`), where that is
+    /// not left to its admin.
+    pub fixed: Fixed,
     /// Where it listens (`LISTEN`).
     pub listen: SocketAddr,
     /// The folder with all its data (`DATA_DIR`).
@@ -55,10 +59,10 @@ impl Config {
                 .map(|v| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
         };
-        let flag = |name: &str, default: bool| match var(name).as_deref() {
-            None => Ok(default),
-            Some("1" | "true" | "yes") => Ok(true),
-            Some("0" | "false" | "no") => Ok(false),
+        let flag = |name: &str| match var(name).as_deref() {
+            None => Ok(None),
+            Some("1" | "true" | "yes") => Ok(Some(true)),
+            Some("0" | "false" | "no") => Ok(Some(false)),
             Some(_) => Err(bad(name, "1 or 0")),
         };
         let addr = |name: &str, default: Option<&str>| {
@@ -95,11 +99,10 @@ impl Config {
                 .ok_or_else(|| bad("WORKERS", "a number above 0"))?,
         };
         Ok(Config {
-            site: Site {
-                host,
-                https,
-                allow_anonymous: flag("ALLOW_ANONYMOUS", true)?,
-                allow_sign_up: flag("ALLOW_SIGN_UP", true)?,
+            site: Site { host, https },
+            fixed: Fixed {
+                sign_up: flag("ALLOW_SIGN_UP")?,
+                anonymous: flag("ALLOW_ANONYMOUS")?,
             },
             listen: addr("LISTEN", Some("0.0.0.0:8080"))?.ok_or_else(|| bad("LISTEN", "set"))?,
             data: var("DATA_DIR").unwrap_or_else(|| "data".to_owned()).into(),
@@ -117,7 +120,7 @@ impl Config {
             blocklist: var("BLOCKLIST_FILE").map(Into::into),
             safe_browsing: var("SAFE_BROWSING_KEY"),
             dns: addr("DNS_SERVER", None)?,
-            private_webhooks: flag("ALLOW_PRIVATE_WEBHOOKS", false)?,
+            private_webhooks: flag("ALLOW_PRIVATE_WEBHOOKS")?.unwrap_or(false),
             otlp: var("OTEL_EXPORTER_OTLP_ENDPOINT"),
         })
     }

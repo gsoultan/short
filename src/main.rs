@@ -17,6 +17,7 @@ short: a URL shortener
 Usage:
   short                 run the server
   short backup FOLDER   copy the data to a new folder
+  short admin EMAIL     let an account change the server's settings
 
 `backup` copies the links, accounts and totals while the server runs. The
 click history is copied only while the server is stopped.
@@ -35,6 +36,14 @@ fn serve(config: Config) -> Result<()> {
         "short: listening on {listen} for {}",
         site.short_url(&site.host, "")
     );
+    if let Some(code) = shared.setup_code() {
+        // After the #, so that no proxy writes the code to its own log.
+        eprintln!(
+            "short: this server is new. Set it up at {}#{code}\n\
+             short: or open /setup and enter the code {code}",
+            site.short_url(&site.host, "setup")
+        );
+    }
     let result = kakarot::serve(workers, |core| match app::build(core, &shared) {
         Ok(app) => app,
         Err(e) => {
@@ -93,6 +102,17 @@ fn backup(config: &Config, to: &Path) -> Result<()> {
     Ok(())
 }
 
+fn admin(config: &Config, email: &str) -> Result<()> {
+    if config.database().exists() && Db::make_admin(&config.database(), email)? {
+        println!("{email} can now change the server\u{2019}s settings.");
+        return Ok(());
+    }
+    Err(Error::internal_msg(format!(
+        "there is no account {email} in {}",
+        config.data.display()
+    )))
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -100,6 +120,7 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [] => config().and_then(serve),
         ["backup", to] => config().and_then(|c| backup(&c, Path::new(to))),
+        ["admin", email] => config().and_then(|c| admin(&c, email)),
         ["help" | "--help" | "-h"] => {
             print!("{HELP}");
             Ok(())

@@ -48,6 +48,7 @@ fn limiter<K: std::hash::Hash + Eq + Clone>(
 pub struct Limits {
     sign_in: DefaultKeyedRateLimiter<IpAddr>,
     sign_up: DefaultKeyedRateLimiter<IpAddr>,
+    setup: DefaultKeyedRateLimiter<IpAddr>,
     anonymous: DefaultKeyedRateLimiter<IpAddr>,
     create: DefaultKeyedRateLimiter<i64>,
     change: DefaultKeyedRateLimiter<i64>,
@@ -71,6 +72,7 @@ impl Default for Limits {
         Limits {
             sign_in: limiter(6, 10),
             sign_up: limiter(2, 5),
+            setup: limiter(10, 20),
             anonymous: limiter(5, 10),
             create: limiter(3000, 5000),
             change: limiter(120, 120),
@@ -124,6 +126,14 @@ impl Limits {
     /// When there were too many.
     pub fn sign_up(&self, ip: IpAddr) -> Result<()> {
         check(&self.sign_up, &caller(ip), 1)
+    }
+
+    /// A setup code tried from `ip`.
+    ///
+    /// # Errors
+    /// When there were too many.
+    pub fn setup(&self, ip: IpAddr) -> Result<()> {
+        check(&self.setup, &caller(ip), 1)
     }
 
     /// Count a password for an account before it is checked. `name` says
@@ -233,7 +243,13 @@ impl Limits {
 
     /// Forget callers that have been quiet.
     pub fn clean(&self) {
-        for l in [&self.sign_in, &self.sign_up, &self.anonymous, &self.unlock] {
+        for l in [
+            &self.sign_in,
+            &self.sign_up,
+            &self.setup,
+            &self.anonymous,
+            &self.unlock,
+        ] {
             l.retain_recent();
             l.shrink_to_fit();
         }

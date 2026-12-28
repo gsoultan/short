@@ -310,6 +310,127 @@ fn listing() {
 }
 
 #[test]
+fn a_new_server_waits_for_its_owner() {
+    let mut s = Server::fresh(&[]);
+    assert_eq!(s.ok("", "GetSite", json!({}))["needsSetup"], true);
+    for path in ["/", "/app", "/app/sign-in"] {
+        assert_eq!(s.visit(path, &[]).location(), "/setup", "{path}");
+    }
+    assert!(s.visit("/setup", &[]).text.contains("id=\"root\""));
+    // At another address, it says which one is right.
+    let lost = s.visit("/setup", &[("host", "other.example.com")]);
+    assert!(lost.text.contains(&s.url("/setup")), "{lost:?}");
+
+    // Nobody gets in before the owner.
+    let bob = json!({"email": "bob@example.com", "password": "correct horse"});
+    assert_eq!(s.rpc("", "SignUp", bob.clone()).status, 403);
+    let link = json!({"url": "https://example.com"});
+    assert_eq!(s.rpc("", "ShortenLink", link.clone()).status, 401);
+    let mut admin = s.setup();
+    admin["code"] = json!("0000-0000-0000");
+    for (method, body) in [
+        ("CheckSetup", json!({"code": "0000-0000-0000"})),
+        ("CheckSetup", json!({})),
+        ("FinishSetup", admin),
+    ] {
+        let a = s.rpc("", method, body);
+        assert_eq!(a.status, 400, "{a:?}");
+    }
+
+    // Each start has a new code.
+    let old = s.setup_code();
+    s.down();
+    s.up();
+    eventually("there is a new code", || s.setup_code() != old);
+    assert_eq!(s.rpc("", "CheckSetup", json!({"code": old})).status, 400);
+    let typed = s.setup_code().to_lowercase().replace('-', " ");
+    let found = s.ok("", "CheckSetup", json!({"code": typed}));
+    let folder = s.dir.path().join("data");
+    assert_eq!(found["folder"], folder.to_str().unwrap());
+    assert!(int(&found["freeBytes"]) > 0);
+    assert!(found.get("allowSignUp").is_none());
+
+    let mut admin = s.setup();
+    admin["retentionDays"] = json!(7);
+    assert_eq!(s.rpc("", "FinishSetup", admin).status, 400);
+    let mut admin = s.setup();
+    admin["retentionDays"] = json!(90);
+    let made = s.rpc("", "FinishSetup", admin.clone());
+    let ann = cookie(&made);
+    assert_eq!(
+        made.json(),
+        json!({"email": "admin@example.com", "retentionDays": 90, "isAdmin": true})
+    );
+
+    // It can be done once, and the choices hold after a restart.
+    for _ in 0..2 {
+        assert_eq!(s.rpc("", "FinishSetup", admin.clone()).status, 409);
+        assert_eq!(s.rpc("", "CheckSetup", json!({"code": ""})).status, 409);
+        assert_eq!(s.visit("/setup", &[]).status, 404);
+        let site = s.ok("", "GetSite", json!({}));
+        for name in ["needsSetup", "allowSignUp", "allowAnonymous"] {
+            assert!(site.get(name).is_none(), "{name}: {site}");
+        }
+        assert_eq!(s.rpc("", "SignUp", bob.clone()).status, 403);
+        assert_eq!(s.rpc("", "ShortenLink", link.clone()).status, 401);
+        assert_eq!(s.rpc(&ann, "GetServer", json!({})).status, 200);
+        s.down();
+        s.up();
+    }
+}
+
+#[test]
+fn two_owners_at_once() {
+    let s = Server::fresh(&[]);
+    let done: Vec<u16> = std::thread::scope(|t| {
+        let tries: Vec<_> = (0..4)
+            .map(|i| {
+                let (s, mut admin) = (&s, s.setup());
+                admin["email"] = json!(format!("admin{i}@example.com"));
+                t.spawn(move || s.rpc("", "FinishSetup", admin).status)
+            })
+            .collect();
+        tries.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let count = |status| done.iter().filter(|s| **s == status).count();
+    assert_eq!((count(200), count(409)), (1, 3), "{done:?}");
+}
+
+#[test]
+fn only_admins_change_the_server() {
+    let mut s = Server::start(&[]);
+    let ann = s.sign_up("ann@example.com");
+    let closed = json!({"allowSignUp": false, "allowAnonymous": false});
+    for (method, body) in [("GetServer", json!({})), ("UpdateServer", closed.clone())] {
+        assert_eq!(s.rpc("", method, body.clone()).status, 401);
+        assert_eq!(s.rpc(&ann, method, body).status, 403);
+    }
+
+    // Whoever runs the server can name an admin, while it runs.
+    let name = |s: &Server, email: &str| s.command().args(["admin", email]).status().unwrap();
+    assert!(!name(&s, "nobody@example.com").success());
+    assert!(name(&s, "Ann@example.com").success());
+    s.ok(&ann, "UpdateServer", closed);
+    assert!(s.ok("", "GetSite", json!({})).get("allowSignUp").is_none());
+
+    // The environment wins, and leaves the setting beneath as it was.
+    s.down();
+    s.set("ALLOW_SIGN_UP", "1");
+    s.up();
+    let now = s.ok(&ann, "UpdateServer", json!({"allowAnonymous": true}));
+    assert_eq!(
+        (&now["allowSignUp"], &now["signUpIsFixed"]),
+        (&json!(true), &json!(true))
+    );
+    s.down();
+    s.set("ALLOW_SIGN_UP", "");
+    s.up();
+    let now = s.ok(&ann, "GetServer", json!({}));
+    assert!(now.get("allowSignUp").is_none());
+    assert_eq!(now["allowAnonymous"], true);
+}
+
+#[test]
 fn sign_ups_can_be_closed() {
     let mut s = Server::start(&[]);
     assert_eq!(s.ok("", "GetSite", json!({}))["allowSignUp"], true);

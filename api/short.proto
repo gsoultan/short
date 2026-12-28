@@ -6,6 +6,10 @@ package short;
 
 service ShortService {
   rpc GetSite(.short.GetSite) returns (.short.SiteInfo);
+  rpc CheckSetup(.short.CheckSetup) returns (.short.ServerInfo);
+  rpc FinishSetup(.short.FinishSetup) returns (.short.Account);
+  rpc GetServer(.short.GetServer) returns (.short.ServerInfo);
+  rpc UpdateServer(.short.UpdateServer) returns (.short.ServerInfo);
   rpc SignUp(.short.SignUp) returns (.short.Account);
   rpc SignIn(.short.SignIn) returns (.short.Account);
   rpc SignOut(.short.SignOut) returns (.short.Done);
@@ -42,6 +46,7 @@ service ShortService {
 message Account {
   string email = 1;
   int32 retention_days = 2;
+  bool is_admin = 3;
 }
 
 message AddDomain {
@@ -67,6 +72,10 @@ message ChangePassword {
 
 message CheckDomain {
   int64 id = 1;
+}
+
+message CheckSetup {
+  string code = 1;
 }
 
 message CreateApiKey {
@@ -135,6 +144,15 @@ message Domains {
 message Done {
 }
 
+message FinishSetup {
+  string code = 1;
+  string email = 2;
+  string password = 3;
+  int32 retention_days = 4;
+  bool allow_sign_up = 5;
+  bool allow_anonymous = 6;
+}
+
 message GetAccount {
 }
 
@@ -148,6 +166,9 @@ message GetOverview {
 message GetQrCode {
   string code = 1;
   string host = 2;
+}
+
+message GetServer {
 }
 
 message GetSite {
@@ -247,6 +268,15 @@ message RevokeApiKey {
   int64 id = 1;
 }
 
+message ServerInfo {
+  string folder = 1;
+  int64 free_bytes = 2;
+  bool allow_sign_up = 3;
+  bool allow_anonymous = 4;
+  bool sign_up_is_fixed = 5;
+  bool anonymous_is_fixed = 6;
+}
+
 message Share {
   string name = 1;
   int64 clicks = 2;
@@ -281,6 +311,7 @@ message SiteInfo {
   bool allow_anonymous = 2;
   bool knows_countries = 3;
   bool allow_sign_up = 4;
+  bool needs_setup = 5;
 }
 
 message Stats {
@@ -323,6 +354,11 @@ message UpdateLink {
   optional string password = 4;
   optional int32 weight = 5;
   optional TargetList targets = 6;
+}
+
+message UpdateServer {
+  bool allow_sign_up = 1;
+  bool allow_anonymous = 2;
 }
 
 message UpdateSettings {
