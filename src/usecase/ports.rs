@@ -1,0 +1,249 @@
+//! What the rules need from the outside. Everything here blocks, so it
+//! runs on a blocking thread; see the service.
+
+use kakarot::Result;
+
+use crate::domain::{Account, ApiKey, Delivery, Domain, Overview, Stats, Target, User, Webhook};
+
+/// A stored link.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LinkRow {
+    /// Its id.
+    pub id: i64,
+    /// The domain it is on.
+    pub domain_id: i64,
+    /// That domain's host.
+    pub host: String,
+    /// The part after the slash.
+    pub code: String,
+    /// Where it leads.
+    pub url: String,
+    /// The main address's share of a split.
+    pub weight: i32,
+    /// Who made it.
+    pub owner: Option<i64>,
+    /// How long its owner keeps click history, in days.
+    pub retention_days: i32,
+    /// Every click so far.
+    pub clicks: i64,
+    /// When it stops working.
+    pub expires_at: Option<i64>,
+    /// The hash of its password.
+    pub password_hash: Option<String>,
+    /// Whether a blocklist has one of its addresses.
+    pub is_blocked: bool,
+    /// When it was made.
+    pub created_at: i64,
+    /// Its rules and other sides, in order.
+    pub targets: Vec<Target>,
+    /// The id its owner's app gave the request that made it. Only for a
+    /// new link.
+    pub request_id: Option<String>,
+}
+
+impl LinkRow {
+    /// Every address it can lead to.
+    pub fn urls(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.url.as_str()).chain(self.targets.iter().map(|t| t.url.as_str()))
+    }
+
+    /// Whether it stopped working by `now`.
+    #[must_use]
+    pub fn is_expired(&self, now: i64) -> bool {
+        self.expires_at.is_some_and(|at| at <= now)
+    }
+}
+
+/// Which links to list.
+#[derive(Clone, Debug, Default)]
+pub struct LinkFilter {
+    /// Whose.
+    pub owner: i64,
+    /// Text the code or address contains.
+    pub query: String,
+    /// `active`, `expired`, `blocked` or empty.
+    pub status: String,
+    /// Most clicked first, not newest first.
+    pub by_clicks: bool,
+    /// The clicks and id of the last link seen.
+    pub after: Option<(i64, i64)>,
+    /// How many.
+    pub limit: i64,
+    /// The time expiry is judged by.
+    pub now: i64,
+}
+
+/// Links in the database.
+pub trait Links {
+    /// Store a link and its targets; `None` when its code is taken. A
+    /// request that made one before gets that one.
+    fn insert_link(&self, link: &LinkRow) -> Result<Option<LinkRow>>;
+    /// A link of `owner`'s.
+    fn link(&self, owner: i64, id: i64) -> Result<Option<LinkRow>>;
+    /// The link at `code` on a domain, whoever owns it.
+    fn link_at(&self, domain_id: i64, code: &str) -> Result<Option<LinkRow>>;
+    /// Write back a changed link of its owner's.
+    fn update_link(&self, link: &LinkRow) -> Result<LinkRow>;
+    /// Mark a link deleted, or not; returns its domain and code.
+    fn set_deleted(&self, owner: i64, id: i64, at: Option<i64>) -> Result<Option<(i64, String)>>;
+    /// A page of links.
+    fn list_links(&self, filter: &LinkFilter) -> Result<Vec<LinkRow>>;
+    /// How many links `owner` has and how many are blocked, with the most
+    /// clicked one.
+    fn overview(&self, owner: i64) -> Result<(Overview, Option<LinkRow>)>;
+    /// Links after `id`, for scanning them all.
+    fn links_after(&self, id: i64, limit: i64) -> Result<Vec<LinkRow>>;
+    /// Block or unblock a link.
+    fn set_blocked(&self, id: i64, blocked: bool) -> Result<()>;
+}
+
+/// A stored account.
+#[derive(Clone, Debug, Default)]
+pub struct AccountRow {
+    /// Who.
+    pub user: User,
+    /// The hash of the password.
+    pub password_hash: String,
+    /// Its settings.
+    pub account: Account,
+}
+
+/// Accounts, sessions and API keys in the database. Tokens and keys are
+/// passed and stored as SHA-256 hashes.
+pub trait Accounts {
+    /// Store an account; `None` when the address is taken.
+    fn insert_account(&self, email: &str, password_hash: &str, now: i64) -> Result<Option<User>>;
+    /// The account with an address.
+    fn account_by_email(&self, email: &str) -> Result<Option<AccountRow>>;
+    /// The settings of an account.
+    fn account(&self, user: i64) -> Result<Option<Account>>;
+    /// Change how long clicks are kept.
+    fn set_retention(&self, user: i64, days: i32) -> Result<()>;
+    /// Start a session.
+    fn insert_session(&self, token: &[u8; 32], user: i64, expires_at: i64) -> Result<()>;
+    /// Whose session it is, and when it ends.
+    fn session(&self, token: &[u8; 32], now: i64) -> Result<Option<(User, i64)>>;
+    /// Move a session's end.
+    fn extend_session(&self, token: &[u8; 32], expires_at: i64) -> Result<()>;
+    /// End a session.
+    fn delete_session(&self, token: &[u8; 32]) -> Result<()>;
+    /// Store an API key.
+    fn insert_key(&self, user: i64, key: &ApiKey, hash: &[u8; 32]) -> Result<ApiKey>;
+    /// An account's working keys, newest first.
+    fn keys(&self, user: i64) -> Result<Vec<ApiKey>>;
+    /// Turn a key off (`at`) or back on (`None`); false when there is no
+    /// such key.
+    fn set_key_revoked(&self, user: i64, id: i64, at: Option<i64>) -> Result<bool>;
+    /// Whose key it is, noting that it was used.
+    fn use_key(&self, hash: &[u8; 32], now: i64) -> Result<Option<User>>;
+}
+
+/// Custom domains in the database.
+pub trait Domains {
+    /// Every verified host with its domain id, the main one included.
+    fn verified_hosts(&self) -> Result<Vec<(String, i64)>>;
+    /// An account's domains, oldest first.
+    fn domains(&self, user: i64) -> Result<Vec<Domain>>;
+    /// Store an unverified domain; `None` when the account has it.
+    fn insert_domain(&self, user: i64, host: &str, token: &str) -> Result<Option<Domain>>;
+    /// Note why a DNS check did not verify a domain.
+    fn set_domain_problem(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<()>;
+    /// Who has verified `host`, as they see it.
+    fn domain_holder(&self, host: &str) -> Result<Option<Domain>>;
+    /// Verify a domain, taking it from the account that had it.
+    fn take_domain(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<()>;
+    /// Remove a domain no link uses.
+    fn delete_domain(&self, user: i64, id: i64) -> Result<()>;
+}
+
+/// A delivery that is due.
+#[derive(Clone, Debug, Default)]
+pub struct DueDelivery {
+    /// Its id.
+    pub id: i64,
+    /// Where to.
+    pub url: String,
+    /// What to sign it with.
+    pub secret: String,
+    /// How often it was tried.
+    pub attempts: i32,
+    /// The link's code; empty for a test.
+    pub code: String,
+    /// The link's host.
+    pub host: String,
+    /// The link's id.
+    pub link_id: i64,
+    /// The milestone.
+    pub clicks: i64,
+    /// When it was reached.
+    pub reached_at: i64,
+}
+
+/// What became of one try.
+#[derive(Clone, Debug, Default)]
+pub struct Attempt {
+    /// The delivery.
+    pub id: i64,
+    /// The answer's status; 0 for none.
+    pub status: i32,
+    /// What went wrong; empty when it was delivered.
+    pub error: String,
+    /// When to try again.
+    pub next_at: Option<i64>,
+}
+
+/// Webhooks and their deliveries in the database.
+pub trait Hooks {
+    /// Store a webhook; `None` when the account has that address.
+    fn insert_hook(&self, user: i64, url: &str, secret: &str, now: i64) -> Result<Option<Webhook>>;
+    /// An account's webhooks, newest first.
+    fn hooks(&self, user: i64) -> Result<Vec<Webhook>>;
+    /// Turn a webhook off (`at`) or back on (`None`).
+    fn set_hook_deleted(&self, user: i64, id: i64, at: Option<i64>) -> Result<bool>;
+    /// An account's last 50 deliveries, newest first.
+    fn deliveries(&self, user: i64) -> Result<Vec<Delivery>>;
+    /// Queue a test message; false when there is no such webhook.
+    fn queue_test(&self, user: i64, webhook: i64, now: i64) -> Result<bool>;
+    /// Queue a failed delivery again; false when there is none.
+    fn requeue(&self, user: i64, delivery: i64, now: i64) -> Result<bool>;
+    /// Deliveries due by `now`.
+    fn due(&self, now: i64, limit: i64) -> Result<Vec<DueDelivery>>;
+    /// Note a try.
+    fn attempted(&self, attempt: &Attempt, now: i64) -> Result<()>;
+}
+
+/// The whole database.
+pub trait Store: Links + Accounts + Domains + Hooks + Send + Sync {}
+impl<T: Links + Accounts + Domains + Hooks + Send + Sync> Store for T {}
+
+/// Reads click history.
+pub trait ClickStats: Send + Sync {
+    /// The clicks of `link` over `days` days ending today.
+    fn stats(&self, link: &LinkRow, days: i32, now: i64) -> Result<Stats>;
+    /// Clicks on each of the last `days` days for each of `links`.
+    fn recent(&self, links: &[i64], days: i32, now: i64) -> Result<Vec<Vec<i64>>>;
+    /// Clicks on all of `owner`'s links in the last `days` days.
+    fn total(&self, owner: i64, days: i32, now: i64) -> Result<i64>;
+}
+
+/// Knows bad addresses.
+pub trait Safety: Send + Sync {
+    /// Whether each of `urls` is on a blocklist; `None` when that is not
+    /// known, because the outside service was not asked or did not
+    /// answer. `online` asks it, when there is one.
+    fn check(&self, urls: &[&str], online: bool) -> Vec<Option<bool>>;
+}
+
+/// Looks up DNS.
+pub trait Dns: Send + Sync {
+    /// The TXT records of `name`.
+    fn txt(&self, name: &str) -> Result<Vec<String>>;
+}
+
+/// What the redirects remember.
+pub trait RouteCache: Send + Sync {
+    /// Forget a link that changed.
+    fn forget(&self, domain_id: i64, code: &str);
+    /// Read the verified hosts again.
+    fn hosts_changed(&self);
+}

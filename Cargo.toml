@@ -1,0 +1,47 @@
+[package]
+name = "short"
+description = "A fast, self-hostable URL shortener."
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.89"
+repository = "https://github.com/gsoultan/short"
+publish = false
+default-run = "short"
+
+[dependencies]
+# Pinned to commits: neither is on crates.io under its own name.
+kakarot = { git = "https://github.com/gsoultan/beerus", rev = "d0edb20a33673b408142d32a5fdfb03d067e64a8" }
+kakarot-otel = { git = "https://github.com/gsoultan/beerus", rev = "d0edb20a33673b408142d32a5fdfb03d067e64a8" }
+talus = { git = "https://github.com/gsoultan/talusdb", rev = "f86fe4940ef67ff1b726c323296c1392075d2621", default-features = false }
+kinetio = "0.3.3"
+kinetio-http = "0.2.3"
+
+async-trait = "0.1"
+argon2 = "0.6"
+flate2 = "1.2"
+governor = "0.10"
+hmac = "0.13"
+maxminddb = "0.34"
+moka = { version = "0.12", features = ["sync"] }
+opentelemetry = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
+opentelemetry-http = { version = "0.33", default-features = false }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "trace", "metrics"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace", "metrics"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+rand = "0.10"
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
+rust-embed = "8.14"
+sha2 = "0.11"
+ureq = { version = "3.6", features = ["json"] }
+url = "2.5"
+woothee = "0.13"
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
