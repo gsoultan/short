@@ -74,7 +74,7 @@ const TITLES: Record<Step, [string, string]> = {
   code: ['Set up short', 'This server is new. To show that it’s yours, enter the code it wrote to its log when it started.'],
   admin: ['Make the admin account', 'You’ll sign in with this. The admin also decides who else can use the server.'],
   database: ['Check the database', 'It’s built in, so there’s nothing to install. Everything is kept in one folder on this server.'],
-  access: ['Who can use it?', 'You can change both later under Settings.'],
+  access: ['Who can use it?', 'You can change this later under Settings.'],
 };
 
 export function Setup() {
@@ -93,7 +93,7 @@ export function Setup() {
   };
 
   const { form, props } = useFields({
-    initial: { code: linked, email: '', password: '', keep: '365', signUp: false, anonymous: false },
+    initial: { code: linked, email: '', password: '', keep: '365', signUp: false },
     check: (v) => {
       if (step === 'code') return { code: v.code.trim() ? '' : 'Enter the code from the log.' };
       if (step === 'admin') return { email: emailProblem(v.email), password: newPasswordProblem(v.password) };
@@ -104,7 +104,6 @@ export function Setup() {
         const found = await api.checkSetup({ code: v.code });
         setServer(found);
         form.setFieldValue('signUp', found.allowSignUp);
-        form.setFieldValue('anonymous', found.allowAnonymous);
         return go('admin');
       }
       const next = STEPS[at + 1];
@@ -116,7 +115,6 @@ export function Setup() {
           password: v.password,
           retentionDays: Number(v.keep),
           allowSignUp: v.signUp,
-          allowAnonymous: v.anonymous,
         });
         await forget();
         queries.setQueryData(accountKey, account);
@@ -225,17 +223,6 @@ export function Setup() {
                   name="Anyone can make an account"
                   about="When this is off, only you can sign in."
                   fixed={server?.signUpIsFixed ? 'ALLOW_SIGN_UP' : undefined}
-                  on={f.state.value}
-                  set={f.handleChange}
-                />
-              )}
-            </form.Field>
-            <form.Field name="anonymous">
-              {(f) => (
-                <Choice
-                  name="Visitors can shorten links"
-                  about="Without an account, on the front page."
-                  fixed={server?.anonymousIsFixed ? 'ALLOW_ANONYMOUS' : undefined}
                   on={f.state.value}
                   set={f.handleChange}
                 />

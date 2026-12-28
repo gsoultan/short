@@ -168,7 +168,6 @@ message FinishSetup {
   string password = 3;
   int32 retention_days = 4;
   bool allow_sign_up = 5;
-  bool allow_anonymous = 6;
 }
 
 message GetAccount {
@@ -315,9 +314,7 @@ message ServerInfo {
   string folder = 1;
   int64 free_bytes = 2;
   bool allow_sign_up = 3;
-  bool allow_anonymous = 4;
   bool sign_up_is_fixed = 5;
-  bool anonymous_is_fixed = 6;
 }
 
 message SetSite {
@@ -356,7 +353,6 @@ message SignUp {
 
 message SiteInfo {
   string host = 1;
-  bool allow_anonymous = 2;
   bool knows_countries = 3;
   bool allow_sign_up = 4;
   bool needs_setup = 5;
@@ -422,7 +418,6 @@ message UpdateLink {
 
 message UpdateServer {
   bool allow_sign_up = 1;
-  bool allow_anonymous = 2;
 }
 
 message UpdateSettings {

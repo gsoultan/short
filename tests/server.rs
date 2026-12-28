@@ -371,7 +371,7 @@ fn a_new_server_waits_for_its_owner() {
         assert_eq!(s.rpc("", "CheckSetup", json!({"code": ""})).status, 409);
         assert_eq!(s.visit("/setup", &[]).status, 404);
         let site = s.ok("", "GetSite", json!({}));
-        for name in ["needsSetup", "allowSignUp", "allowAnonymous"] {
+        for name in ["needsSetup", "allowSignUp"] {
             assert!(site.get(name).is_none(), "{name}: {site}");
         }
         assert_eq!(s.rpc("", "SignUp", bob.clone()).status, 403);
@@ -403,7 +403,7 @@ fn two_owners_at_once() {
 fn only_admins_change_the_server() {
     let mut s = Server::start(&[]);
     let ann = s.sign_up("ann@example.com");
-    let closed = json!({"allowSignUp": false, "allowAnonymous": false});
+    let closed = json!({"allowSignUp": false});
     for (method, body) in [("GetServer", json!({})), ("UpdateServer", closed.clone())] {
         assert_eq!(s.rpc("", method, body.clone()).status, 401);
         assert_eq!(s.rpc(&ann, method, body).status, 403);
@@ -420,7 +420,7 @@ fn only_admins_change_the_server() {
     s.down();
     s.set("ALLOW_SIGN_UP", "1");
     s.up();
-    let now = s.ok(&ann, "UpdateServer", json!({"allowAnonymous": true}));
+    let now = s.ok(&ann, "UpdateServer", json!({"allowSignUp": true}));
     assert_eq!(
         (&now["allowSignUp"], &now["signUpIsFixed"]),
         (&json!(true), &json!(true))
@@ -430,7 +430,6 @@ fn only_admins_change_the_server() {
     s.up();
     let now = s.ok(&ann, "GetServer", json!({}));
     assert!(now.get("allowSignUp").is_none());
-    assert_eq!(now["allowAnonymous"], true);
 }
 
 #[test]
@@ -1637,18 +1636,19 @@ fn a_blocked_link_stays_blocked_while_safe_browsing_is_away() {
 }
 
 #[test]
+fn only_accounts_shorten_links() {
+    let s = Server::start(&[]);
+    for body in [
+        json!({"url": "https://example.com"}),
+        json!({"url": "https://example.com", "password": "x"}),
+    ] {
+        assert_eq!(s.rpc("", "ShortenLink", body).status, 401);
+    }
+}
+
+#[test]
 fn limits() {
-    let mut s = Server::start(&[]);
-    let make = |s: &Server| {
-        s.rpc("", "ShortenLink", json!({"url": "https://example.com"}))
-            .status
-    };
-    assert_eq!(
-        (0..10).map(|_| make(&s)).collect::<HashSet<_>>(),
-        HashSet::from([200])
-    );
-    // A slow machine may earn another try or two meanwhile.
-    assert!((0..5).any(|_| make(&s) == 429));
+    let s = Server::start(&[]);
     let guess = || {
         s.rpc(
             "",
@@ -1661,18 +1661,8 @@ fn limits() {
         (0..10).map(|_| guess()).collect::<HashSet<_>>(),
         HashSet::from([401])
     );
+    // A slow machine may earn another try or two meanwhile.
     assert!((0..5).any(|_| guess() == 429));
-    let more = s.rpc(
-        "",
-        "ShortenLink",
-        json!({"url": "https://example.com", "password": "x"}),
-    );
-    assert!(matches!(more.status, 401 | 429));
-
-    s.down();
-    s.set("ALLOW_ANONYMOUS", "0");
-    s.up();
-    assert_eq!(make(&s), 401);
 }
 
 #[test]

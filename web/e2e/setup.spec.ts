@@ -30,8 +30,9 @@ fresh('sets up the admin and the database with the link from the log', async ({ 
   await page.getByText('90 days').click();
   await page.getByRole('button', { name: 'Continue' }).click();
 
-  await expect(page.getByRole('switch', { name: 'Anyone can make an account' })).not.toBeChecked();
-  await page.getByRole('switch', { name: 'Visitors can shorten links' }).click({ force: true });
+  const signUps = page.getByRole('switch', { name: 'Anyone can make an account' });
+  await expect(signUps).not.toBeChecked();
+  await signUps.click({ force: true });
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await said(page, 'Enter an email address');
   await page.getByLabel('Email').fill('owner@example.com');
@@ -44,13 +45,11 @@ fresh('sets up the admin and the database with the link from the log', async ({ 
 
   await page.goto(`${server.url}/app/settings`);
   await expect(page.getByRole('combobox', { name: 'Keep click history for' })).toHaveValue('90 days');
-  const visitors = page.getByRole('switch', { name: 'Visitors can shorten links' });
-  await expect(visitors).toBeChecked();
-  await visitors.click({ force: true });
-  await expect(visitors).not.toBeChecked();
+  await expect(signUps).toBeChecked();
+  await signUps.click({ force: true });
+  await expect(signUps).not.toBeChecked();
   await page.reload();
-  await expect(visitors).not.toBeChecked();
-  await expect(page.getByRole('switch', { name: 'Anyone can make an account' })).not.toBeChecked();
+  await expect(signUps).not.toBeChecked();
 });
 
 fresh('asks for the code, and takes only the right one', async ({ page, server }) => {

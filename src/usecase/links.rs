@@ -77,11 +77,7 @@ struct Known {
     mine: HashMap<String, i64>,
 }
 
-fn known(core: &Core, who: Option<&User>) -> Result<Known> {
-    let mine = match who {
-        Some(u) => core.store.domains(u.id)?,
-        None => Vec::new(),
-    };
+fn known(core: &Core, user: &User) -> Result<Known> {
     Ok(Known {
         hosts: core
             .store
@@ -89,7 +85,9 @@ fn known(core: &Core, who: Option<&User>) -> Result<Known> {
             .into_iter()
             .map(|(h, _)| h)
             .collect(),
-        mine: mine
+        mine: core
+            .store
+            .domains(user.id)?
             .into_iter()
             .filter(|d| d.verified)
             .map(|d| (d.host, d.id))
@@ -167,7 +165,7 @@ fn hash_password(password: &str) -> Result<Option<String>> {
 }
 
 /// Every check on a new link but the blocklists, which take many at once.
-fn draft(core: &Core, known: &Known, who: Option<&User>, input: ShortenLink) -> Result<LinkRow> {
+fn draft(core: &Core, known: &Known, user: &User, input: ShortenLink) -> Result<LinkRow> {
     let url = destination(core, known, &input.url, "url")?;
     let alias = input.alias.unwrap_or_default();
     if !alias.is_empty() {
@@ -176,12 +174,6 @@ fn draft(core: &Core, known: &Known, who: Option<&User>, input: ShortenLink) -> 
     let host = input.host.unwrap_or_default().to_ascii_lowercase();
     let password = input.password.unwrap_or_default();
     let targets = input.targets.unwrap_or_default();
-    if who.is_none() && !(host.is_empty() && password.is_empty() && targets.items.is_empty()) {
-        return Err(Error::new(
-            Code::UNAUTHORIZED,
-            "Sign in to use a password, a domain or more than one address.",
-        ));
-    }
     let main = host.is_empty() || host == core.site.host;
     let domain_id = if main {
         1
@@ -200,12 +192,12 @@ fn draft(core: &Core, known: &Known, who: Option<&User>, input: ShortenLink) -> 
         code: alias,
         url,
         weight: input.weight.unwrap_or(1),
-        owner: who.map(|u| u.id),
+        owner: Some(user.id),
         expires_at: end(input.expires_at.unwrap_or(0))?,
         password_hash: hash_password(&password)?,
         created_at: now(),
         targets: destinations(core, known, targets)?,
-        request_id: request_id.filter(|_| who.is_some()),
+        request_id,
         ..LinkRow::default()
     })
 }
@@ -236,8 +228,8 @@ fn insert(core: &Core, mut row: LinkRow) -> Result<LinkRow> {
 ///
 /// # Errors
 /// When something in the request is wrong, or the code is taken.
-pub fn shorten(core: &Core, who: Option<&User>, input: ShortenLink) -> Result<Link> {
-    let row = draft(core, &known(core, who)?, who, input)?;
+pub fn shorten(core: &Core, user: &User, input: ShortenLink) -> Result<Link> {
+    let row = draft(core, &known(core, user)?, user, input)?;
     // Links can still be made while Safe Browsing is unreachable; they
     // are checked as soon as it is back.
     judge(&ask(core, &row))?;
@@ -249,11 +241,11 @@ pub fn shorten(core: &Core, who: Option<&User>, input: ShortenLink) -> Result<Li
 /// # Errors
 /// When the database fails before any link is made.
 pub fn import(core: &Core, user: &User, input: ImportLinks) -> Result<Imported> {
-    let known = known(core, Some(user))?;
+    let known = known(core, user)?;
     let drafts: Vec<Result<LinkRow>> = input
         .links
         .into_iter()
-        .map(|l| draft(core, &known, Some(user), l))
+        .map(|l| draft(core, &known, user, l))
         .collect();
     let urls: Vec<&str> = drafts.iter().flatten().flat_map(LinkRow::urls).collect();
     let mut checked = core.safety.check(&urls, Ask::Quick).into_iter();
@@ -309,7 +301,7 @@ pub fn update_link(core: &Core, user: &User, input: UpdateLink) -> Result<Link> 
     check_weight(input.weight, "weight")?;
     let moved = input.url.is_some() || input.targets.is_some();
     if moved {
-        let known = known(core, Some(user))?;
+        let known = known(core, user)?;
         if let Some(url) = input.url {
             // One that stays may be older than a rule against it.
             if url != row.url {

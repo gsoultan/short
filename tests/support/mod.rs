@@ -61,12 +61,11 @@ pub fn read(r: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Answer 
 }
 
 impl Server {
-    /// A server that its admin set up and left open to all.
+    /// A server that its admin set up and left open to new accounts.
     pub fn start(env: &[(&str, &str)]) -> Server {
         let s = Server::fresh(env);
         let mut admin = s.setup();
         admin["allowSignUp"] = json!(true);
-        admin["allowAnonymous"] = json!(true);
         s.ok("", "FinishSetup", admin);
         s
     }

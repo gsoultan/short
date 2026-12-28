@@ -75,8 +75,8 @@ BASE_URL=http://localhost:8080 target/release/short
 A new server writes a link to its log, such as
 `https://sho.rt/setup#K7QF-9XWM-2HTR`. Open it to make the admin account, check
 where the data is, and choose who else may use the server. Until then nobody can
-make an account, and visitors can shorten links only with `ALLOW_ANONYMOUS=1`.
-The code is new at each start, and `/setup` closes once there is an account.
+make an account. The code is new at each start, and `/setup` closes once there
+is an account.
 
 ```sh
 journalctl -u short | grep setup     # or: docker logs short 2>&1 | grep setup
@@ -102,8 +102,7 @@ sudo -u short env DATA_DIR=/var/lib/short short admin you@example.com    # with 
 | `DATA_DIR` | `data` (`/data` in the image, `/var/lib/short` in the packages) | The folder with everything. |
 | `WORKERS` | all cores | Threads that serve requests. |
 | `TRUST_PROXY` | `0` | Which [proxies](#behind-a-proxy) to believe about a visitor's address: `1`, or a list like `127.0.0.1,cloudflare`. |
-| `ALLOW_ANONYMOUS` | the admin's choice | `1` or `0`: whether people without an account may shorten links. The admin cannot change it then. |
-| `ALLOW_SIGN_UP` | the admin's choice | The same for making an account. Accounts made before keep working. |
+| `ALLOW_SIGN_UP` | the admin's choice | `1` or `0`: whether anyone may make an account. The admin cannot change it then. Accounts made before keep working. |
 | `GEOIP_DB` | | A country database in MaxMind's format, such as [GeoLite2 Country](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) or [DB-IP Lite](https://db-ip.com/db/download/ip-to-country-lite). Without one, countries are unknown and rules with a country never fit. |
 | `BLOCKLIST_URL` | [PhishDestroy's list](https://github.com/phishdestroy/destroylist) | Lists of bad sites on the web, with commas between. They are read at the start and every hour. `0` for none. |
 | `BLOCKLIST_FILE` | | Sites no link may lead to, one host or address a line. Read again when it changes. |
@@ -237,9 +236,8 @@ People who phish like short links, since they hide where they lead.
 - The admin sees reports under Safety, and can block a link, everything on a
   site, or an account with all its links. A site that a list has by mistake
   can be allowed there.
-- Under Settings, the admin chooses whether visitors may shorten links and
-  whether anyone may make an account. Someone who phishes needs one of the
-  two.
+- Only people with an account can shorten links. Under Settings, the admin
+  chooses whether anyone may make one.
 
 ## Back up and restore
 
