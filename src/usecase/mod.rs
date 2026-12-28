@@ -8,9 +8,10 @@ mod hooks;
 mod links;
 pub mod password;
 pub mod ports;
+mod safety;
 mod server;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use hmac::{Hmac, KeyInit, Mac};
 use kakarot::{Code, Error};
@@ -20,6 +21,7 @@ pub use accounts::*;
 pub use domains::*;
 pub use hooks::*;
 pub use links::*;
+pub use safety::*;
 pub use server::*;
 
 use crate::domain::Site;
@@ -42,6 +44,8 @@ pub struct Core {
     pub clicks: Arc<dyn ClickStats>,
     /// Bad addresses.
     pub safety: Arc<dyn Safety>,
+    /// Held by the scan, of which one runs at a time.
+    pub scanning: Mutex<()>,
     /// DNS.
     pub dns: Arc<dyn Dns>,
     /// What redirects remember.

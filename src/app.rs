@@ -1,7 +1,7 @@
 //! The wiring: the only place that knows every layer.
 
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kakarot::grpcx;
@@ -19,7 +19,7 @@ use crate::data::clicks::Clicks;
 use crate::data::dns::TxtClient;
 use crate::data::geo::Geo;
 use crate::data::routes::Routes;
-use crate::data::safety::Blocklists;
+use crate::data::safety::{Blocklists, Sources};
 use crate::data::store::Db;
 use crate::domain::now;
 use crate::http::redirect::{self, Redirects};
@@ -28,8 +28,8 @@ use crate::http::{pages, ui};
 use crate::limits::Limits;
 use crate::service::{Short, ShortEndpoints};
 use crate::telemetry;
-use crate::usecase::ports::{LinkRow, Links, RouteCache, Safety, Store};
-use crate::usecase::{Access, Core};
+use crate::usecase::ports::{Ask, Store};
+use crate::usecase::{Access, Core, load_sites, scan};
 use crate::webhooks::Webhooks;
 
 /// The largest request: an import of 200 long addresses.
@@ -68,10 +68,12 @@ impl Shared {
         crate::data::private_folder(&config.data)
             .map_err(|e| Error::internal_msg(format!("create {}: {e}", config.data.display())))?;
         let geo = Arc::new(Geo::open(config.geoip.as_deref())?);
-        let safety = Arc::new(Blocklists::new(
-            config.blocklist.clone(),
-            config.safe_browsing.clone(),
-        )?);
+        let safety = Arc::new(Blocklists::new(Sources {
+            file: config.blocklist.clone(),
+            feeds: config.blocklist_urls.clone(),
+            folder: config.lists(),
+            google: config.safe_browsing.clone(),
+        })?);
         // TalusDB refuses a folder in use, so a second server stops here,
         // before it touches the database.
         let clicks = Arc::new(Clicks::open(&config.clicks())?);
@@ -85,11 +87,13 @@ impl Shared {
             store,
             clicks: clicks.clone(),
             safety: safety.clone(),
+            scanning: Mutex::default(),
             dns: Arc::new(TxtClient::new(config.dns)),
             routes: routes.clone(),
             secret: db.secret()?,
             private_webhooks: config.private_webhooks,
         });
+        load_sites(&core)?;
         let webhooks = Webhooks::default();
         let waker = webhooks.waker();
         let queue =
@@ -133,42 +137,6 @@ impl Shared {
         self.queue.stop();
         self.webhooks.stop();
     }
-
-    /// Check every link against the blocklists, blocking those now on one
-    /// and unblocking those no longer on any. `online` asks Safe Browsing
-    /// too. This blocks.
-    ///
-    /// # Errors
-    /// When the database fails.
-    pub fn scan(&self, online: bool) -> Result<()> {
-        let mut last = 0;
-        loop {
-            let links = self.db.links_after(last, 50)?;
-            let Some(end) = links.last() else {
-                return Ok(());
-            };
-            last = end.id;
-            let urls: Vec<&str> = links.iter().flat_map(LinkRow::urls).collect();
-            let mut verdicts = self.safety.check(&urls, online).into_iter();
-            for link in &links {
-                let n = link.urls().count();
-                let verdicts: Vec<_> = verdicts.by_ref().take(n).collect();
-                // One bad address is enough; only when all are known to
-                // be good is a link let go.
-                let blocked = if verdicts.contains(&Some(true)) {
-                    true
-                } else if verdicts.contains(&None) {
-                    continue;
-                } else {
-                    false
-                };
-                if blocked != link.is_blocked {
-                    self.db.set_blocked(link.id, blocked)?;
-                    self.routes.forget(link.domain_id, &link.code);
-                }
-            }
-        }
-    }
 }
 
 /// Work that runs on one core only, on a schedule.
@@ -178,8 +146,13 @@ fn jobs(app: App, shared: &Arc<Shared>, logger: &Logger) -> App {
     // the server was stopped.
     let (first, log) = (shared.clone(), logger.clone());
     kinetio::spawn(async move {
-        let done =
-            kinetio::spawn_blocking(move || first.db.clean(now()).and_then(|()| first.scan(true)));
+        let done = kinetio::spawn_blocking(move || {
+            first.db.clean(now())?;
+            // What is known already, before the web is asked for more.
+            scan(&first.core, Ask::Lists)?;
+            first.safety.refresh();
+            scan(&first.core, Ask::Patient)
+        });
         if let Err(e) = done.await {
             log.error("first scan failed", &[("err", &e)]);
         }
@@ -198,13 +171,28 @@ fn jobs(app: App, shared: &Arc<Shared>, logger: &Logger) -> App {
     }))
     .server(job("blocklist", Duration::from_secs(5 * 60), |s| {
         if s.safety.reload()? {
-            s.scan(false)
+            scan(&s.core, Ask::Lists)
+        } else {
+            Ok(())
+        }
+    }))
+    .server(job("lists", Duration::from_secs(60 * 60), |s| {
+        if s.safety.refresh() {
+            scan(&s.core, Ask::Lists)
+        } else {
+            Ok(())
+        }
+    }))
+    // Links made while Safe Browsing was away.
+    .server(job("owing", Duration::from_secs(10 * 60), |s| {
+        if s.safety.take_owing() {
+            scan(&s.core, Ask::Patient)
         } else {
             Ok(())
         }
     }))
     .server(job("scan", Duration::from_secs(24 * 60 * 60), |s| {
-        s.scan(true)
+        scan(&s.core, Ask::Patient)
     }))
 }
 
@@ -230,6 +218,13 @@ fn new_server(routes: &Routes, core: &Core, req: &Request<'_>) -> Option<Respons
         ))
         .header("cache-control", "no-store")
     })
+}
+
+/// The link that `/{code}+` shows instead of opening.
+fn preview_of(code: &str) -> Option<&str> {
+    code.strip_suffix('+')
+        .or_else(|| code.strip_suffix("%2B"))
+        .or_else(|| code.strip_suffix("%2b"))
 }
 
 fn router(
@@ -341,13 +336,18 @@ fn router(
         };
         match file {
             Some(f) => f,
-            None => get.visit(req, code).await,
+            None => match preview_of(code) {
+                Some(code) => get.preview(req, code).await,
+                None => get.visit(req, code).await,
+            },
         }
     });
     r.handle_fn("POST /{code}", async move |_: Ctx, req: &Request<'_>| {
-        redirects
-            .unlock(req, req.param("code").unwrap_or_default())
-            .await
+        let code = req.param("code").unwrap_or_default();
+        match preview_of(code) {
+            Some(code) => redirects.report(req, code).await,
+            None => redirects.unlock(req, code).await,
+        }
     });
     r
 }

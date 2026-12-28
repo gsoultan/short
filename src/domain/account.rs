@@ -32,6 +32,9 @@ pub struct Account {
     /// Whether it may change the server's settings.
     #[proto(3)]
     pub is_admin: bool,
+    /// How many reported links wait for an admin; 0 for anyone else.
+    #[proto(4)]
+    pub waiting_reports: i64,
 }
 
 /// Creates an account and signs in.

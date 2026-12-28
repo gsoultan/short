@@ -4,7 +4,10 @@
 use kakarot::Result;
 
 use super::Rules;
-use crate::domain::{Account, ApiKey, Delivery, Domain, Overview, Stats, Target, User, Webhook};
+use crate::domain::{
+    Account, ApiKey, Checker, Delivery, Domain, Overview, SiteRule, Stats, Suspended, Target, User,
+    Webhook,
+};
 
 /// A stored link.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -33,6 +36,9 @@ pub struct LinkRow {
     pub password_hash: Option<String>,
     /// Whether a blocklist has one of its addresses.
     pub is_blocked: bool,
+    /// Whether the admin blocked it or suspended its owner. Its owner and
+    /// the blocklists cannot change that.
+    pub is_removed: bool,
     /// When it was made.
     pub created_at: i64,
     /// Its rules and other sides, in order.
@@ -108,6 +114,8 @@ pub struct AccountRow {
     pub password_hash: String,
     /// Its settings.
     pub account: Account,
+    /// Whether the admin suspended it.
+    pub is_suspended: bool,
 }
 
 /// Accounts, sessions and API keys in the database. Tokens and keys are
@@ -233,8 +241,8 @@ pub trait Hooks {
 }
 
 /// The whole database.
-pub trait Store: Links + Accounts + Domains + Hooks + Send + Sync {}
-impl<T: Links + Accounts + Domains + Hooks + Send + Sync> Store for T {}
+pub trait Store: Links + Accounts + Domains + Hooks + Reports + Send + Sync {}
+impl<T: Links + Accounts + Domains + Hooks + Reports + Send + Sync> Store for T {}
 
 /// Reads click history.
 pub trait ClickStats: Send + Sync {
@@ -246,12 +254,81 @@ pub trait ClickStats: Send + Sync {
     fn total(&self, owner: i64, days: i32, now: i64) -> Result<i64>;
 }
 
+/// What is known about an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nobody reported it.
+    Good,
+    /// It was reported.
+    Bad,
+    /// It, or an address asked about with it, may be bad; there was no
+    /// time to find out.
+    Unsure,
+    /// The outside service was not asked, or does not answer.
+    Unknown,
+}
+
+/// Whom to ask about an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Only what this server has.
+    Lists,
+    /// The outside service too, if there is one, while a person waits.
+    Quick,
+    /// The outside service too, for as long as it takes.
+    Patient,
+}
+
 /// Knows bad addresses.
 pub trait Safety: Send + Sync {
-    /// Whether each of `urls` is on a blocklist; `None` when that is not
-    /// known, because the outside service was not asked or did not
-    /// answer. `online` asks it, when there is one.
-    fn check(&self, urls: &[&str], online: bool) -> Vec<Option<bool>>;
+    /// What is known about each of `urls`.
+    fn check(&self, urls: &[&str], ask: Ask) -> Vec<Verdict>;
+    /// The admin's rule for a host: whether links may lead there.
+    fn site(&self, host: &str) -> Option<bool>;
+    /// Replace the admin's rules.
+    fn set_sites(&self, sites: Vec<(String, bool)>);
+    /// What addresses are checked against.
+    fn checkers(&self) -> Vec<Checker>;
+}
+
+/// A link for the admin to judge.
+#[derive(Clone, Debug, Default)]
+pub struct Reviewed {
+    /// The link.
+    pub link: LinkRow,
+    /// Its owner's address; empty for none.
+    pub owner: String,
+    /// Whether its owner is an admin.
+    pub owner_is_admin: bool,
+    /// How many visitors reported it.
+    pub reports: i64,
+    /// When the last one did.
+    pub reported_at: i64,
+}
+
+/// What visitors reported and the admin decided, in the database.
+pub trait Reports {
+    /// Note that a visitor reported a link. The same visitor counts once.
+    fn report(&self, link: i64, visitor: &[u8; 32], now: i64) -> Result<()>;
+    /// Links that were reported, the most reported first, then those the
+    /// admin blocked.
+    fn reviews(&self, limit: i64) -> Result<Vec<Reviewed>>;
+    /// The link at `code` on a domain, for the admin.
+    fn review_at(&self, domain_id: i64, code: &str) -> Result<Option<Reviewed>>;
+    /// How many links were reported and wait for the admin.
+    fn waiting(&self) -> Result<i64>;
+    /// Block a link or let it go, and drop its reports; returns its
+    /// domain and code.
+    fn set_removed(&self, id: i64, removed: bool) -> Result<Option<(i64, String)>>;
+    /// Suspend an account and end its sessions, or let it back; false
+    /// when there is none, or it is an admin's.
+    fn set_suspended(&self, user: i64, at: Option<i64>) -> Result<bool>;
+    /// The suspended accounts, the last one first.
+    fn suspended(&self) -> Result<Vec<Suspended>>;
+    /// The admin's rules, by name.
+    fn sites(&self) -> Result<Vec<SiteRule>>;
+    /// Set the rule for a site, or remove it.
+    fn set_site(&self, host: &str, allowed: Option<bool>) -> Result<()>;
 }
 
 /// The disk with the server's data.
@@ -272,6 +349,10 @@ pub trait Dns: Send + Sync {
 pub trait RouteCache: Send + Sync {
     /// Forget a link that changed.
     fn forget(&self, domain_id: i64, code: &str);
+    /// Forget every link.
+    fn forget_all(&self);
+    /// The domain a `Host` names.
+    fn domain(&self, host: &str) -> Option<i64>;
     /// Read the verified hosts again.
     fn hosts_changed(&self);
 }

@@ -2,12 +2,13 @@ use std::collections::HashMap;
 
 use kakarot::{Code, Error, Result};
 
-use super::ports::{LinkFilter, LinkRow};
+use super::ports::{Ask, LinkFilter, LinkRow, Verdict};
 use super::{Core, field, missing, password};
 use crate::domain::{
     GetQrCode, GetStats, ImportLinks, Imported, ImportedRow, Link, LinkPage, ListLinks,
     MAX_PASSWORD, Overview, QrCode, ShortenLink, Stats, Target, TargetList, UpdateLink, User,
-    check_alias, check_target, check_targets, check_weight, now, random_code, url_host,
+    check_alias, check_target, check_targets, check_weight, is_shortener, now, random_code,
+    url_host,
 };
 
 /// Days of clicks shown beside each link in a list.
@@ -16,7 +17,7 @@ const RECENT_DAYS: i32 = 14;
 const STATS_DAYS: i32 = 30;
 
 fn status(row: &LinkRow, now: i64) -> &'static str {
-    if row.is_blocked {
+    if row.is_blocked || row.is_removed {
         "blocked"
     } else if row.is_expired(now) {
         "expired"
@@ -25,7 +26,7 @@ fn status(row: &LinkRow, now: i64) -> &'static str {
     }
 }
 
-fn to_link(core: &Core, row: LinkRow, recent: Vec<i64>) -> Link {
+pub(super) fn to_link(core: &Core, row: LinkRow, recent: Vec<i64>) -> Link {
     Link {
         status: status(&row, now()).to_owned(),
         short_url: core.site.short_url(&row.host, &row.code),
@@ -43,15 +44,29 @@ fn to_link(core: &Core, row: LinkRow, recent: Vec<i64>) -> Link {
     }
 }
 
-/// Which address of a link is known to be bad, and whether all are known
-/// to be good.
-fn judge(core: &Core, row: &LinkRow) -> (Option<usize>, bool) {
+/// Refuse a link with an address that is, or may be, bad. Says whether
+/// all are known to be good.
+fn judge(verdicts: &[Verdict]) -> Result<bool> {
+    let first = |bad| verdicts.iter().position(|v| *v == bad);
+    if let Some(i) = first(Verdict::Bad) {
+        return Err(field(
+            &url_field(i),
+            "That address was reported as unsafe, so it can\u{2019}t be shortened.",
+        ));
+    }
+    if let Some(i) = first(Verdict::Unsure) {
+        return Err(field(
+            &url_field(i),
+            "We couldn\u{2019}t finish checking that address. Try again in a minute.",
+        ));
+    }
+    Ok(first(Verdict::Unknown).is_none())
+}
+
+/// What is known about each address of a link.
+fn ask(core: &Core, row: &LinkRow) -> Vec<Verdict> {
     let urls: Vec<&str> = row.urls().collect();
-    let verdicts = core.safety.check(&urls, true);
-    (
-        verdicts.iter().position(|v| *v == Some(true)),
-        verdicts.iter().all(|v| *v == Some(false)),
-    )
+    core.safety.check(&urls, Ask::Quick)
 }
 
 /// What new links are checked against, read once for a whole import.
@@ -84,7 +99,7 @@ fn known(core: &Core, who: Option<&User>) -> Result<Known> {
 
 /// Check an address and return its normal form. A link to a short link
 /// would hide where it leads, and could go round in circles.
-fn destination(known: &Known, raw: &str, name: &str) -> Result<String> {
+fn destination(core: &Core, known: &Known, raw: &str, name: &str) -> Result<String> {
     let url = check_target(raw, name)?;
     let host = url_host(&url);
     let short = |h: &String| {
@@ -95,6 +110,12 @@ fn destination(known: &Known, raw: &str, name: &str) -> Result<String> {
     };
     if known.hosts.iter().any(short) {
         return Err(field(name, "That link is already short."));
+    }
+    if is_shortener(&host) && core.safety.site(&host).is_none() {
+        return Err(field(
+            name,
+            "That link is already short. Use the address it leads to.",
+        ));
     }
     Ok(url)
 }
@@ -108,7 +129,7 @@ fn url_field(i: usize) -> String {
     }
 }
 
-fn destinations(known: &Known, targets: TargetList) -> Result<Vec<Target>> {
+fn destinations(core: &Core, known: &Known, targets: TargetList) -> Result<Vec<Target>> {
     check_targets(&targets.items)?;
     let some = |s: Option<String>| s.filter(|s| !s.is_empty());
     targets
@@ -117,7 +138,7 @@ fn destinations(known: &Known, targets: TargetList) -> Result<Vec<Target>> {
         .enumerate()
         .map(|(i, t)| {
             Ok(Target {
-                url: destination(known, &t.url, &url_field(i + 1))?,
+                url: destination(core, known, &t.url, &url_field(i + 1))?,
                 country: some(t.country),
                 device: some(t.device),
                 weight: Some(t.weight.unwrap_or(1)),
@@ -145,16 +166,9 @@ fn hash_password(password: &str) -> Result<Option<String>> {
     password::hash(password).map(Some)
 }
 
-fn reported(name: &str) -> Error {
-    field(
-        name,
-        "That address was reported as unsafe, so it can\u{2019}t be shortened.",
-    )
-}
-
 /// Every check on a new link but the blocklists, which take many at once.
 fn draft(core: &Core, known: &Known, who: Option<&User>, input: ShortenLink) -> Result<LinkRow> {
-    let url = destination(known, &input.url, "url")?;
+    let url = destination(core, known, &input.url, "url")?;
     let alias = input.alias.unwrap_or_default();
     if !alias.is_empty() {
         check_alias(&alias)?;
@@ -190,7 +204,7 @@ fn draft(core: &Core, known: &Known, who: Option<&User>, input: ShortenLink) -> 
         expires_at: end(input.expires_at.unwrap_or(0))?,
         password_hash: hash_password(&password)?,
         created_at: now(),
-        targets: destinations(known, targets)?,
+        targets: destinations(core, known, targets)?,
         request_id: request_id.filter(|_| who.is_some()),
         ..LinkRow::default()
     })
@@ -224,11 +238,9 @@ fn insert(core: &Core, mut row: LinkRow) -> Result<LinkRow> {
 /// When something in the request is wrong, or the code is taken.
 pub fn shorten(core: &Core, who: Option<&User>, input: ShortenLink) -> Result<Link> {
     let row = draft(core, &known(core, who)?, who, input)?;
-    // Links can still be made while Safe Browsing is unreachable; the
-    // daily scan checks them again.
-    if let (Some(i), _) = judge(core, &row) {
-        return Err(reported(&url_field(i)));
-    }
+    // Links can still be made while Safe Browsing is unreachable; they
+    // are checked as soon as it is back.
+    judge(&ask(core, &row))?;
     Ok(to_link(core, insert(core, row)?, Vec::new()))
 }
 
@@ -244,16 +256,16 @@ pub fn import(core: &Core, user: &User, input: ImportLinks) -> Result<Imported> 
         .map(|l| draft(core, &known, Some(user), l))
         .collect();
     let urls: Vec<&str> = drafts.iter().flatten().flat_map(LinkRow::urls).collect();
-    let mut checked = core.safety.check(&urls, true).into_iter();
+    let mut checked = core.safety.check(&urls, Ask::Quick).into_iter();
     let mut verdicts = Vec::with_capacity(drafts.len());
     for d in &drafts {
         let n = d.as_ref().map_or(0, |d| d.urls().count());
         let all: Vec<_> = checked.by_ref().take(n).collect();
-        verdicts.push(all.contains(&Some(true)));
+        verdicts.push(judge(&all));
     }
-    let rows = drafts.into_iter().zip(verdicts).map(|(draft, bad)| {
+    let rows = drafts.into_iter().zip(verdicts).map(|(draft, verdict)| {
         let made = draft
-            .and_then(|d| if bad { Err(reported("url")) } else { Ok(d) })
+            .and_then(|d| verdict.map(|_| d))
             .and_then(|d| insert(core, d));
         match made {
             Ok(row) => ImportedRow {
@@ -299,15 +311,15 @@ pub fn update_link(core: &Core, user: &User, input: UpdateLink) -> Result<Link> 
     if moved {
         let known = known(core, Some(user))?;
         if let Some(url) = input.url {
-            row.url = destination(&known, &url, "url")?;
+            // One that stays may be older than a rule against it.
+            if url != row.url {
+                row.url = destination(core, &known, &url, "url")?;
+            }
         }
         if let Some(targets) = input.targets {
-            row.targets = destinations(&known, targets)?;
+            row.targets = destinations(core, &known, targets)?;
         }
-        let (bad, good) = judge(core, &row);
-        if let Some(i) = bad {
-            return Err(reported(&url_field(i)));
-        }
+        let good = judge(&ask(core, &row))?;
         // Without an answer, a blocked link waits for the next scan.
         row.is_blocked &= !good;
     }

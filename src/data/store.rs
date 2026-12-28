@@ -9,16 +9,19 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, Transaction, named
 use rusqlite_migration::{M, Migrations};
 
 use crate::domain::{
-    Account, ApiKey, Delivery, Domain, MILESTONES, Overview, Target, User, Webhook,
+    Account, ApiKey, Delivery, Domain, MILESTONES, Overview, SiteRule, Suspended, Target, User,
+    Webhook,
 };
 use crate::usecase::ports::{
     AccountRow, Accounts, Attempt, Domains, DueDelivery, Hooks, LinkFilter, LinkRow, Links,
+    Reports, Reviewed,
 };
 use crate::usecase::{Rules, undo_limit};
 
 const MIGRATIONS: &[M<'_>] = &[
     M::up(include_str!("../../migrations/001_init.sql")),
     M::up(include_str!("../../migrations/002_admin.sql")),
+    M::up(include_str!("../../migrations/003_safety.sql")),
 ];
 
 /// Readers kept open for reuse; more are opened when more are needed.
@@ -223,7 +226,8 @@ impl Db {
 
 /// The columns of a [`LinkRow`], for [`link_row`].
 const LINK: &str = "SELECT l.id, l.domain_id, d.host, l.code, l.target_url, l.weight, l.user_id,
-    COALESCE(u.retention_days, 90), l.clicks, l.expires_at, l.password_hash, l.is_blocked, l.created_at
+    COALESCE(u.retention_days, 90), l.clicks, l.expires_at, l.password_hash, l.is_blocked, l.created_at,
+    l.is_removed OR u.suspended_at IS NOT NULL
     FROM links l JOIN domains d ON d.id = l.domain_id LEFT JOIN users u ON u.id = l.user_id";
 
 fn link_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
@@ -241,6 +245,7 @@ fn link_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
         password_hash: r.get(10)?,
         is_blocked: r.get(11)?,
         created_at: r.get(12)?,
+        is_removed: r.get(13)?,
         targets: Vec::new(),
         request_id: None,
     })
@@ -343,9 +348,11 @@ impl Links for Db {
                     return Ok(made);
                 }
             }
-            // The owner may reuse the code of a link they just deleted.
+            // The owner may reuse the code of a link they just deleted,
+            // but not to be rid of the admin's decision or of reports.
             tx.execute(
-                "DELETE FROM links WHERE domain_id = ?1 AND code = ?2 AND user_id = ?3 AND deleted_at IS NOT NULL",
+                "DELETE FROM links WHERE domain_id = ?1 AND code = ?2 AND user_id = ?3 AND deleted_at IS NOT NULL
+                 AND NOT is_removed AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.link_id = links.id)",
                 params![link.domain_id, link.code, link.owner],
             )?;
             let n = tx.execute(
@@ -427,9 +434,11 @@ impl Links for Db {
             (":clicks IS NOT NULL AND l.id < :id", "l.id DESC")
         };
         let status = match f.status.as_str() {
-            "blocked" => "l.is_blocked AND :now IS NOT NULL",
-            "expired" => "NOT l.is_blocked AND l.expires_at <= :now",
-            "active" => "NOT l.is_blocked AND (l.expires_at IS NULL OR l.expires_at > :now)",
+            "blocked" => "(l.is_blocked OR l.is_removed) AND :now IS NOT NULL",
+            "expired" => "NOT l.is_blocked AND NOT l.is_removed AND l.expires_at <= :now",
+            "active" => {
+                "NOT l.is_blocked AND NOT l.is_removed AND (l.expires_at IS NULL OR l.expires_at > :now)"
+            }
             _ => ":now IS NOT NULL",
         };
         let rest = format!(
@@ -454,7 +463,7 @@ impl Links for Db {
     fn overview(&self, owner: i64) -> Result<(Overview, Option<LinkRow>)> {
         self.read(|c| {
             let counts = c.query_row(
-                "SELECT count(*), COALESCE(sum(is_blocked), 0) FROM links
+                "SELECT count(*), COALESCE(sum(is_blocked OR is_removed), 0) FROM links
                  WHERE user_id = ?1 AND deleted_at IS NULL",
                 [owner],
                 |r| {
@@ -485,6 +494,158 @@ impl Links for Db {
                 "UPDATE links SET is_blocked = ?2 WHERE id = ?1",
                 params![id, blocked],
             )?;
+            Ok(())
+        })
+    }
+}
+
+/// A link with what the admin has to know. `rest` follows the joins.
+fn reviewed_where(
+    conn: &Connection,
+    rest: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<Vec<Reviewed>> {
+    let found: Vec<(i64, i64, i64)> = conn
+        .prepare_cached(&format!(
+            "SELECT l.id, count(r.visitor), COALESCE(max(r.created_at), 0)
+             FROM links l LEFT JOIN reports r ON r.link_id = l.id {rest}"
+        ))?
+        .query_map(params, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut out = Vec::with_capacity(found.len());
+    for (id, reports, reported_at) in found {
+        let Some(link) = link_where(conn, "WHERE l.id = ?1", [id])? else {
+            continue;
+        };
+        let owner = conn
+            .prepare_cached("SELECT email, is_admin FROM users WHERE id = ?1")?
+            .query_row([link.owner], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let (owner, owner_is_admin) = owner.unwrap_or_default();
+        out.push(Reviewed {
+            link,
+            owner,
+            owner_is_admin,
+            reports,
+            reported_at,
+        });
+    }
+    Ok(out)
+}
+
+impl Reports for Db {
+    fn report(&self, link: i64, visitor: &[u8; 32], now: i64) -> Result<()> {
+        self.write(|tx| {
+            // The link may have been deleted meanwhile.
+            tx.execute(
+                "INSERT INTO reports (link_id, visitor, created_at)
+                 SELECT id, ?2, ?3 FROM links WHERE id = ?1 ON CONFLICT DO NOTHING",
+                params![link, visitor, now],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn reviews(&self, limit: i64) -> Result<Vec<Reviewed>> {
+        self.read(|c| {
+            reviewed_where(
+                c,
+                "WHERE l.is_removed OR l.id IN (SELECT link_id FROM reports)
+                 GROUP BY l.id ORDER BY count(r.visitor) DESC, l.id DESC LIMIT ?1",
+                [limit],
+            )
+        })
+    }
+
+    fn review_at(&self, domain_id: i64, code: &str) -> Result<Option<Reviewed>> {
+        self.read(|c| {
+            let found = reviewed_where(
+                c,
+                "WHERE l.domain_id = ?1 AND l.code = ?2 GROUP BY l.id",
+                params![domain_id, code],
+            )?;
+            Ok(found.into_iter().next())
+        })
+    }
+
+    fn waiting(&self) -> Result<i64> {
+        self.read(|c| {
+            c.query_row("SELECT count(DISTINCT link_id) FROM reports", [], |r| {
+                r.get(0)
+            })
+        })
+    }
+
+    fn set_removed(&self, id: i64, removed: bool) -> Result<Option<(i64, String)>> {
+        self.write(|tx| {
+            tx.execute("DELETE FROM reports WHERE link_id = ?1", [id])?;
+            tx.query_row(
+                "UPDATE links SET is_removed = ?2 WHERE id = ?1 RETURNING domain_id, code",
+                params![id, removed],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+        })
+    }
+
+    fn set_suspended(&self, user: i64, at: Option<i64>) -> Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE users SET suspended_at = ?2 WHERE id = ?1 AND NOT is_admin",
+                params![user, at],
+            )?;
+            if n == 1 && at.is_some() {
+                tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user])?;
+                tx.execute(
+                    "DELETE FROM reports WHERE link_id IN (SELECT id FROM links WHERE user_id = ?1)",
+                    [user],
+                )?;
+            }
+            Ok(n == 1)
+        })
+    }
+
+    fn suspended(&self) -> Result<Vec<Suspended>> {
+        self.read(|c| {
+            c.prepare_cached(
+                "SELECT u.id, u.email,
+                        (SELECT count(*) FROM links l WHERE l.user_id = u.id AND l.deleted_at IS NULL)
+                 FROM users u WHERE u.suspended_at IS NOT NULL ORDER BY u.suspended_at DESC, u.id DESC",
+            )?
+            .query_map([], |r| {
+                Ok(Suspended {
+                    id: r.get(0)?,
+                    email: r.get(1)?,
+                    links: r.get(2)?,
+                })
+            })?
+            .collect()
+        })
+    }
+
+    fn sites(&self) -> Result<Vec<SiteRule>> {
+        self.read(|c| {
+            c.prepare_cached("SELECT host, is_allowed FROM sites ORDER BY host")?
+                .query_map([], |r| {
+                    Ok(SiteRule {
+                        host: r.get(0)?,
+                        allowed: r.get(1)?,
+                    })
+                })?
+                .collect()
+        })
+    }
+
+    fn set_site(&self, host: &str, allowed: Option<bool>) -> Result<()> {
+        self.write(|tx| {
+            match allowed {
+                Some(allowed) => tx.execute(
+                    "INSERT INTO sites (host, is_allowed) VALUES (?1, ?2)
+                     ON CONFLICT (host) DO UPDATE SET is_allowed = excluded.is_allowed",
+                    params![host, allowed],
+                )?,
+                None => tx.execute("DELETE FROM sites WHERE host = ?1", [host])?,
+            };
             Ok(())
         })
     }
@@ -576,7 +737,8 @@ impl Accounts for Db {
     fn account_by_email(&self, email: &str) -> Result<Option<AccountRow>> {
         self.read(|c| {
             c.query_row(
-                "SELECT id, email, password_hash, retention_days, is_admin FROM users WHERE email = ?1",
+                "SELECT id, email, password_hash, retention_days, is_admin, suspended_at IS NOT NULL
+                 FROM users WHERE email = ?1",
                 [email],
                 |r| {
                     let email: String = r.get(1)?;
@@ -590,7 +752,9 @@ impl Accounts for Db {
                             email,
                             retention_days: r.get(3)?,
                             is_admin: r.get(4)?,
+                            waiting_reports: 0,
                         },
+                        is_suspended: r.get(5)?,
                     })
                 },
             )
@@ -608,6 +772,7 @@ impl Accounts for Db {
                         email: r.get(0)?,
                         retention_days: r.get(1)?,
                         is_admin: r.get(2)?,
+                        waiting_reports: 0,
                     })
                 },
             )
@@ -653,7 +818,7 @@ impl Accounts for Db {
         self.read(|c| {
             c.prepare_cached(
                 "SELECT u.id, u.email, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
-                 WHERE s.token_hash = ?1 AND s.expires_at > ?2",
+                 WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.suspended_at IS NULL",
             )?
             .query_row(params![token, now], |r| {
                 let user = User {
@@ -730,7 +895,7 @@ impl Accounts for Db {
         let found = self.read(|c| {
             c.prepare_cached(
                 "SELECT u.id, u.email, k.id, k.last_used_at FROM api_keys k JOIN users u ON u.id = k.user_id
-                 WHERE k.key_hash = ?1 AND k.revoked_at IS NULL",
+                 WHERE k.key_hash = ?1 AND k.revoked_at IS NULL AND u.suspended_at IS NULL",
             )?
             .query_row([hash], |r| {
                 let user = User {

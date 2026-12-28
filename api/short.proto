@@ -10,6 +10,11 @@ service ShortService {
   rpc FinishSetup(.short.FinishSetup) returns (.short.Account);
   rpc GetServer(.short.GetServer) returns (.short.ServerInfo);
   rpc UpdateServer(.short.UpdateServer) returns (.short.ServerInfo);
+  rpc GetSafety(.short.GetSafety) returns (.short.SafetyInfo);
+  rpc FindLink(.short.FindLink) returns (.short.ReviewedLink);
+  rpc ReviewLink(.short.ReviewLink) returns (.short.Done);
+  rpc SuspendAccount(.short.SuspendAccount) returns (.short.Done);
+  rpc SetSite(.short.SetSite) returns (.short.Done);
   rpc SignUp(.short.SignUp) returns (.short.Account);
   rpc SignIn(.short.SignIn) returns (.short.Account);
   rpc SignOut(.short.SignOut) returns (.short.Done);
@@ -47,6 +52,7 @@ message Account {
   string email = 1;
   int32 retention_days = 2;
   bool is_admin = 3;
+  int64 waiting_reports = 4;
 }
 
 message AddDomain {
@@ -76,6 +82,14 @@ message CheckDomain {
 
 message CheckSetup {
   string code = 1;
+}
+
+message Checker {
+  string name = 1;
+  string url = 2;
+  int64 entries = 3;
+  int64 checked_at = 4;
+  bool failing = 5;
 }
 
 message CreateApiKey {
@@ -144,6 +158,10 @@ message Domains {
 message Done {
 }
 
+message FindLink {
+  string short_url = 1;
+}
+
 message FinishSetup {
   string code = 1;
   string email = 2;
@@ -166,6 +184,9 @@ message GetOverview {
 message GetQrCode {
   string code = 1;
   string host = 2;
+}
+
+message GetSafety {
 }
 
 message GetServer {
@@ -264,8 +285,30 @@ message RetryDelivery {
   int64 id = 1;
 }
 
+message ReviewLink {
+  int64 id = 1;
+  bool block = 2;
+}
+
+message ReviewedLink {
+  optional Link link = 1;
+  int64 owner_id = 2;
+  string owner = 3;
+  bool owner_is_admin = 4;
+  int64 reports = 5;
+  int64 reported_at = 6;
+  bool by_admin = 7;
+}
+
 message RevokeApiKey {
   int64 id = 1;
+}
+
+message SafetyInfo {
+  repeated ReviewedLink links = 1;
+  repeated SiteRule sites = 2;
+  repeated Suspended suspended = 3;
+  repeated Checker checkers = 4;
 }
 
 message ServerInfo {
@@ -275,6 +318,11 @@ message ServerInfo {
   bool allow_anonymous = 4;
   bool sign_up_is_fixed = 5;
   bool anonymous_is_fixed = 6;
+}
+
+message SetSite {
+  string host = 1;
+  string rule = 2;
 }
 
 message Share {
@@ -314,6 +362,11 @@ message SiteInfo {
   bool needs_setup = 5;
 }
 
+message SiteRule {
+  string host = 1;
+  bool allowed = 2;
+}
+
 message Stats {
   int64 clicks = 1;
   int64 visitors = 2;
@@ -323,6 +376,17 @@ message Stats {
   repeated Share devices = 6;
   repeated Share browsers = 7;
   repeated TargetClicks targets = 8;
+}
+
+message SuspendAccount {
+  int64 user_id = 1;
+  bool suspend = 2;
+}
+
+message Suspended {
+  int64 id = 1;
+  string email = 2;
+  int64 links = 3;
 }
 
 message Target {

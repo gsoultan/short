@@ -1334,6 +1334,265 @@ fn blocklist() {
     assert_eq!(s.visit("/late", &[]).status, 403);
 }
 
+#[test]
+fn lists_from_the_web() {
+    let list = Arc::new(Mutex::new("bad.example\n".to_owned()));
+    let (url, asked) = web_list(&list);
+    let mut s = Server::start(&[("BLOCKLIST_URL", &url)]);
+    let ann = s.sign_up("ann@example.com");
+    let is_bad =
+        |s: &Server, url: &str| s.rpc(&ann, "ShortenLink", json!({"url": url})).status == 400;
+    eventually("the list is there", || {
+        is_bad(&s, "https://login.bad.example/")
+    });
+    s.shorten(&ann, "https://worse.example/", "gift");
+
+    // The list grows, and only what is new is downloaded.
+    s.down();
+    s.up();
+    eventually("the list is checked", || {
+        asked.lock().unwrap().contains(&304)
+    });
+    list.lock().unwrap().push_str("worse.example\n");
+    s.down();
+    s.up();
+    eventually("the link is blocked", || {
+        s.visit("/gift", &[]).status == 403
+    });
+
+    // Without the web, the copy is used.
+    s.down();
+    s.set("BLOCKLIST_URL", "http://127.0.0.1:1/list");
+    s.up();
+    assert!(!is_bad(&s, "https://bad.example/"), "another list");
+    s.down();
+    list.lock().unwrap().clear();
+    s.set("BLOCKLIST_URL", &url);
+    s.up();
+    assert!(is_bad(&s, "https://bad.example/"));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(
+        is_bad(&s, "https://bad.example/"),
+        "an empty list is no list"
+    );
+}
+
+#[test]
+fn links_that_hide_where_they_lead() {
+    let s = Server::start(&[]);
+    let (admin, ann) = (admin(&s), s.sign_up("ann@example.com"));
+    let make = |url: &str| s.rpc(&ann, "ShortenLink", json!({"url": url}));
+    let refused = make("https://bit.ly/3abc");
+    assert!(
+        refused.text.contains("Use the address it leads to"),
+        "{refused:?}"
+    );
+    assert_eq!(make("https://maps.app.goo.gl/x").status, 200);
+    s.ok(
+        &admin,
+        "SetSite",
+        json!({"host": "evil.example", "rule": "block"}),
+    );
+    s.ok(
+        &admin,
+        "SetSite",
+        json!({"host": "bit.ly", "rule": "allow"}),
+    );
+    assert_eq!(make("https://bit.ly/3abc").status, 200);
+    let refused = make("https://search.example/url?q=https%3A%2F%2Fwww.evil.example%2F");
+    assert!(refused.text.contains("reported as unsafe"), "{refused:?}");
+
+    // Behind a rule for some visitors, too.
+    let target = json!({"url": "https://evil.example/", "country": "ID"});
+    let refused = s.rpc(
+        &ann,
+        "ShortenLink",
+        json!({"url": "https://fine.example/", "targets": {"items": [target]}}),
+    );
+    assert!(refused.text.contains("reported as unsafe"), "{refused:?}");
+}
+
+/// The admin that [`Server::start`] made, signed in.
+fn admin(s: &Server) -> String {
+    let a = s.rpc(
+        "",
+        "SignIn",
+        json!({"email": "admin@example.com", "password": "correct horse"}),
+    );
+    cookie(&a)
+}
+
+#[test]
+fn previews_and_reports() {
+    let s = Server::start(&[]);
+    let (admin, ann) = (admin(&s), s.sign_up("ann@example.com"));
+    s.shorten(&ann, "https://bank.example/?a=1&b=<i>", "bank");
+    let page = s.visit("/bank+", &[]);
+    assert_eq!(page.status, 200);
+    assert!(
+        page.text
+            .contains("<li>https://bank.example/?a=1&amp;b=%3Ci%3E</li>"),
+        "{page:?}"
+    );
+    assert_eq!(s.visit("/bank%2B", &[]).status, 200);
+    assert_eq!(s.visit("/none+", &[]).status, 404);
+    s.ok(
+        &ann,
+        "ShortenLink",
+        json!({"url": "https://hidden.example/", "alias": "locked", "password": "x"}),
+    );
+    assert!(s.visit("/locked", &[]).text.contains("href=\"/locked+\""));
+    let page = s.visit("/locked+", &[]).text;
+    assert!(page.contains("asks for a password") && !page.contains("hidden.example"));
+
+    let report = |site: &str| {
+        read(
+            s.agent
+                .post(s.url("/bank+"))
+                .header("sec-fetch-site", site)
+                .send_empty(),
+        )
+        .status
+    };
+    let waiting = || int(&s.ok(&admin, "GetAccount", json!({}))["waitingReports"]);
+    assert_eq!(report("cross-site"), 429);
+    assert_eq!(waiting(), 0);
+    assert_eq!((report("same-origin"), report("same-origin")), (200, 200));
+    assert_eq!(waiting(), 1);
+    assert_eq!(
+        int(&s.ok(&ann, "GetAccount", json!({}))["waitingReports"]),
+        0
+    );
+    let all = s.ok(&admin, "GetSafety", json!({}));
+    let l = &all["links"][0];
+    assert_eq!(
+        (int(&l["reports"]), &l["owner"]),
+        (1, &json!("ann@example.com"))
+    );
+
+    // Deleting it and making it again does not hide it.
+    let id = &l["link"]["id"];
+    s.ok(&ann, "DeleteLink", json!({"id": id}));
+    let again = json!({"url": "https://bank.example/", "alias": "bank"});
+    assert_eq!(s.rpc(&ann, "ShortenLink", again).status, 409);
+    s.ok(&ann, "RestoreLink", json!({"id": id}));
+
+    // It is fine after all.
+    s.ok(&admin, "ReviewLink", json!({"id": id}));
+    assert_eq!((waiting(), s.visit("/bank", &[]).status), (0, 302));
+    assert!(
+        (0..20).any(|_| report("none") == 429),
+        "reports are limited"
+    );
+}
+
+#[test]
+fn the_admin_blocks_links_sites_and_accounts() {
+    let mut s = Server::start(&[]);
+    let (admin, ann) = (admin(&s), s.sign_up("ann@example.com"));
+    let scam = s.shorten(&ann, "https://scam.example/", "scam");
+    s.shorten(&ann, "https://pages.example/", "other");
+    let id = &scam["id"];
+    for (method, body) in [
+        ("GetSafety", json!({})),
+        ("FindLink", json!({"shortUrl": "scam"})),
+        ("ReviewLink", json!({"id": id, "block": true})),
+        ("SuspendAccount", json!({"userId": "1", "suspend": true})),
+        ("SetSite", json!({"host": "a.example", "rule": "block"})),
+    ] {
+        assert_eq!(s.rpc("", method, body.clone()).status, 401, "{method}");
+        assert_eq!(s.rpc(&ann, method, body).status, 403, "{method}");
+    }
+
+    // A link: its owner cannot free it.
+    assert_eq!(s.visit("/scam", &[]).status, 302);
+    let found = s.ok(&admin, "FindLink", json!({"shortUrl": s.url("/scam+")}));
+    assert_eq!(&found["link"]["id"], id);
+    assert_eq!(
+        s.rpc(&admin, "FindLink", json!({"shortUrl": "nope"}))
+            .status,
+        400
+    );
+    s.ok(&admin, "ReviewLink", json!({"id": id, "block": true}));
+    assert_eq!(s.visit("/scam", &[]).status, 403);
+    let moved = json!({"id": id, "url": "https://fine.example/"});
+    assert_eq!(s.ok(&ann, "UpdateLink", moved)["status"], "blocked");
+    let blocked = s.ok(&ann, "ListLinks", json!({"status": "blocked"}));
+    assert_eq!(blocked["links"].as_array().unwrap().len(), 1);
+    assert_eq!(int(&s.ok(&ann, "GetOverview", json!({}))["blocked"]), 1);
+    s.down();
+    s.up();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(
+        s.visit("/scam", &[]).status,
+        403,
+        "the scan leaves it alone"
+    );
+    s.ok(&admin, "ReviewLink", json!({"id": id}));
+    assert_eq!(s.visit("/scam", &[]).status, 302);
+
+    // A site, with the links there are.
+    let rule = |rule: &str| {
+        s.ok(
+            &admin,
+            "SetSite",
+            json!({"host": "https://Pages.example/x", "rule": rule}),
+        );
+    };
+    rule("block");
+    eventually("its links are blocked", || {
+        s.visit("/other", &[]).status == 403
+    });
+    let sites = s.ok(&admin, "GetSafety", json!({}))["sites"].clone();
+    assert_eq!(sites[0]["host"], "pages.example");
+    rule("");
+    eventually("its links work", || s.visit("/other", &[]).status == 302);
+    assert_eq!(
+        s.rpc(&admin, "SetSite", json!({"host": "com", "rule": "block"}))
+            .status,
+        400
+    );
+
+    // An account, with its links, sessions and keys.
+    let key = s.ok(&ann, "CreateApiKey", json!({"name": "x"}))["secret"].clone();
+    let key = key.as_str().unwrap();
+    let suspend = |on: bool| {
+        s.ok(
+            &admin,
+            "SuspendAccount",
+            json!({"userId": found["ownerId"], "suspend": on}),
+        );
+    };
+    let sign_in = || {
+        s.rpc(
+            "",
+            "SignIn",
+            json!({"email": "ann@example.com", "password": "correct horse"}),
+        )
+    };
+    suspend(true);
+    assert_eq!(s.visit("/other", &[]).status, 403);
+    assert_eq!(s.rpc(&ann, "GetAccount", json!({})).status, 401);
+    assert_eq!(s.rest(key, "GET", "/api/v1/links", None).status, 401);
+    assert_eq!(sign_in().status, 403);
+    let gone = s.ok(&admin, "GetSafety", json!({}))["suspended"][0].clone();
+    assert_eq!(
+        (&gone["email"], int(&gone["links"])),
+        (&json!("ann@example.com"), 2)
+    );
+    suspend(false);
+    assert_eq!(s.visit("/other", &[]).status, 302);
+    assert_eq!(
+        (
+            sign_in().status,
+            s.rest(key, "GET", "/api/v1/links", None).status
+        ),
+        (200, 200)
+    );
+    let me = json!({"userId": "1", "suspend": true});
+    assert_eq!(s.rpc(&admin, "SuspendAccount", me).status, 404, "no admin");
+}
+
 /// A Safe Browsing that takes calls and never answers.
 fn silent_proxy() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

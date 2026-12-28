@@ -126,6 +126,15 @@ impl RouteCache for Routes {
         self.missing.invalidate(&key);
     }
 
+    fn forget_all(&self) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
+        self.found.invalidate_all();
+    }
+
+    fn domain(&self, host: &str) -> Option<i64> {
+        Routes::domain(self, host)
+    }
+
     fn hosts_changed(&self) {
         // On an error the old list stays, and the next change tries again.
         if let Ok(hosts) = self.store.verified_hosts() {

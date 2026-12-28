@@ -173,7 +173,7 @@ pub fn finish_setup(core: &Core, input: &FinishSetup) -> Result<(Account, String
     Ok((get_account(core, &user)?, start_session(core, user.id)?))
 }
 
-fn check_admin(core: &Core, user: &User) -> Result<()> {
+pub(super) fn check_admin(core: &Core, user: &User) -> Result<()> {
     if get_account(core, user)?.is_admin {
         return Ok(());
     }
