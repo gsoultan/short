@@ -1,0 +1,10 @@
+#!/bin/sh
+# $1 is how many versions will be left: 0 is a removal, not an upgrade.
+if [ "$1" -eq 0 ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl disable --now short.service >/dev/null 2>&1 || true
+    else
+        systemctl disable short.service >/dev/null 2>&1 || true
+    fi
+fi
+exit 0

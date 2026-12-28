@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -77,3 +78,25 @@ jobs:
           docker run --rm short --version
           docker stop short
           test "$(docker inspect -f '{{.State.ExitCode}}' short)" = 0
+
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/packager
+      - run: goreleaser release --snapshot --clean
+      # This machine runs systemd, so the service is checked too.
+      - name: The deb works
+        run: sudo packaging/test.sh dist/*_amd64.deb
+      - name: The rpm works
+        run: docker run --rm -v "$PWD:/short:ro" almalinux:9 bash -c '/short/packaging/test.sh /short/dist/*.x86_64.rpm'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          retention-days: 7

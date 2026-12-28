@@ -1,0 +1,35 @@
+name: Release
+
+# A tag such as v1.2.3 releases 1.2.3; v1.3.0-rc.1 is a prerelease.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/packager
+      - run: goreleaser release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Proves that this workflow built the files:
+      # gh attestation verify FILE --repo gsoultan/short
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: dist/checksums.txt

@@ -15,6 +15,9 @@ RUN mkdir src web && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
 COPY src src
 COPY migrations migrations
 COPY --from=web /web/dist web/dist
+# What --version says, such as 1.2.3.
+ARG SHORT_VERSION=dev
+ENV SHORT_VERSION=$SHORT_VERSION
 RUN touch src/main.rs src/lib.rs && cargo build --release --locked && mkdir /data
 
 FROM gcr.io/distroless/cc-debian12:nonroot

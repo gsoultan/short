@@ -16,3 +16,9 @@ pub mod service;
 pub mod telemetry;
 pub mod usecase;
 pub mod webhooks;
+
+/// The version: that of the Git tag it was released from, or `dev`.
+pub const VERSION: &str = match option_env!("SHORT_VERSION") {
+    Some(version) => version,
+    None => "dev",
+};

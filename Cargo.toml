@@ -1,7 +1,8 @@
 [package]
 name = "short"
 description = "A fast, self-hostable URL shortener."
-version = "1.0.0"
+# Not the version of a release: that is its Git tag. See `VERSION`.
+version = "0.0.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
