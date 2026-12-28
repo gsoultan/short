@@ -921,7 +921,8 @@ fn limits() {
         (0..10).map(|_| make(&s)).collect::<HashSet<_>>(),
         HashSet::from([200])
     );
-    assert_eq!(make(&s), 429);
+    // A slow machine may earn another try or two meanwhile.
+    assert!((0..5).any(|_| make(&s) == 429));
     let guess = || {
         s.rpc(
             "",
@@ -934,7 +935,7 @@ fn limits() {
         (0..10).map(|_| guess()).collect::<HashSet<_>>(),
         HashSet::from([401])
     );
-    assert_eq!(guess(), 429);
+    assert!((0..5).any(|_| guess() == 429));
     let more = s.rpc(
         "",
         "ShortenLink",

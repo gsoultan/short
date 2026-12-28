@@ -1,0 +1,159 @@
+# short
+
+A URL shortener you run yourself: one program, one folder of data.
+
+- Short links with your own endings, end dates and passwords.
+- Rules that send people elsewhere by country or device, and A/B splits
+  that keep each visitor on the same side.
+- Clicks, visitors, referrers, countries, devices and browsers, without
+  third-party trackers. No visitor addresses are stored.
+- Your own domains, CSV import and export, QR codes, webhooks, API keys, and
+  a REST, gRPC and Connect API.
+- An app that installs on phones and computers and works offline.
+
+The server is Rust on [beerus](https://github.com/gsoultan/beerus), with
+SQLite for links and accounts and
+[TalusDB](https://github.com/gsoultan/talusdb) for clicks. The app is React
+19, Mantine and Tailwind, and is built into the program.
+
+## Run it
+
+```sh
+docker build -t short .
+docker run -d --name short -p 8080:8080 -v short:/data \
+  -e BASE_URL=https://sho.rt -e TRUST_PROXY=1 short
+```
+
+Or without Docker, with [Rust](https://rustup.rs) and
+[Bun](https://bun.sh) 1.5:
+
+```sh
+(cd web && bun install && bun run build)
+cargo build --release
+BASE_URL=http://localhost:8080 target/release/short
+```
+
+Open `/` to shorten a link, or `/app` to make an account.
+
+Anyone who can reach the server can make an account. There is no password
+reset, since the server sends no email.
+
+## Configuration
+
+| Variable | Default | |
+| --- | --- | --- |
+| `BASE_URL` | `http://localhost:8080` | Where people reach the server. Its host is the main short domain. |
+| `LISTEN` | `0.0.0.0:8080` | Address and port to listen on. |
+| `DATA_DIR` | `data` (`/data` in the image) | The folder with everything. |
+| `WORKERS` | all cores | Threads that serve requests. |
+| `TRUST_PROXY` | `0` | `1` when a proxy in front sets `X-Forwarded-For`. The last address in it is the visitor. Set it only then: otherwise visitors can choose their own address. |
+| `ALLOW_ANONYMOUS` | `1` | Whether people without an account may shorten links. |
+| `GEOIP_DB` | | A country database in MaxMind's format, such as [GeoLite2 Country](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) or [DB-IP Lite](https://db-ip.com/db/download/ip-to-country-lite). Without one, countries are unknown and rules with a country never fit. |
+| `BLOCKLIST_FILE` | | Sites no link may lead to, one host a line. Read again when it changes. |
+| `SAFE_BROWSING_KEY` | | A [Google Safe Browsing](https://developers.google.com/safe-browsing) key. Links are checked when they are made and once a day. The addresses links lead to are sent to Google. |
+| `DNS_SERVER` | the system's | Where to look up the records of domains, like `1.1.1.1:53`. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | | Where to send metrics and traces, with OTLP over HTTP. |
+| `ALLOW_PRIVATE_WEBHOOKS` | `0` | `1` lets webhooks reach private addresses. For development. |
+
+### HTTPS and other domains
+
+Put a proxy in front for HTTPS. With [Caddy](https://caddyserver.com), which
+gets a certificate for each domain people connect in the app:
+
+```
+{
+	on_demand_tls {
+		ask http://localhost:8080/api/tls-allowed
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy localhost:8080
+}
+```
+
+## Back up and restore
+
+```sh
+short backup /backups/2026-12-28        # or: docker exec short short backup /data/backup-1
+```
+
+This copies links, accounts and totals while the server runs. Click history
+is copied only while the server is stopped. The folder must not exist yet.
+To restore, start the server with `DATA_DIR` set to the copy.
+
+The copy holds the key that signs domain records, and webhook secrets. Keep
+it as safe as the data itself.
+
+## API
+
+Make a key under API keys in the app. `/api/openapi.json` describes every
+call.
+
+```sh
+curl https://sho.rt/api/v1/links \
+  -H "Authorization: Bearer sk_…" -H "Content-Type: application/json" \
+  -d '{"url": "https://example.com/a/long/address", "alias": "launch"}'
+```
+
+| | |
+| --- | --- |
+| `POST /api/v1/links` | Make a link |
+| `GET /api/v1/links?query=&status=&sort=&cursor=&limit=` | List links |
+| `GET`, `PATCH`, `DELETE /api/v1/links/{id}` | Read, change or delete one |
+| `GET /api/v1/links/{id}/stats?days=30` | Read its clicks |
+| `POST /api/v1/links/import` | Make up to 200 links |
+| `GET /api/v1/qr?code=launch` | Draw a QR code |
+
+The same calls work over gRPC and Connect, from
+[`api/short.proto`](api/short.proto).
+
+## Webhooks
+
+A webhook gets a `POST` when a link reaches 100, 1,000, 10,000 or 100,000
+clicks:
+
+```json
+{
+  "id": 7,
+  "event": "link.milestone",
+  "created_at": 1798434000,
+  "link": { "id": 3, "code": "launch", "short_url": "https://sho.rt/launch" },
+  "clicks": 1000
+}
+```
+
+A test has the event `test`. Any 2xx answer within ten seconds counts as
+delivered. Anything else is tried 8 times over about two days, so the same
+`id` can arrive twice.
+
+`X-Short-Signature: t=1798434000,v1=5257a8…` proves where it came from. `v1`
+is the hex HMAC-SHA256 of `t`, a dot and the raw body, keyed with the
+signing secret. Compare it in constant time, and refuse an old `t`.
+
+## Develop
+
+```sh
+cargo run                          # the server, on :8080
+cd web && bun install && bun run dev    # the app, on :5173, using that server
+
+cargo test                         # the server, end to end
+bun run test && bun run e2e        # the app; e2e needs a built app and server
+```
+
+After changing the API's Rust types, run `kakarot proto .` and then
+`bun run proto` in `web/`.
+
+To measure redirects, make some links and run
+`cargo run --release --example load -- localhost:8080 code1,code2`. On a
+4-core virtual machine that also ran the test itself, with every click
+stored:
+
+| Connections | Redirects a second | p50 | p99 | p99.9 |
+| --- | --- | --- | --- | --- |
+| 1 | 28,000 | 0.03 ms | 0.06 ms | 0.09 ms |
+| 16 | 128,000 | 0.10 ms | 0.42 ms | 2.8 ms |
+| 64 | 149,000 | 0.37 ms | 1.3 ms | 4.6 ms |

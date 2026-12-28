@@ -88,15 +88,25 @@ fn destination(known: &Known, raw: &str, name: &str) -> Result<String> {
     Ok(url)
 }
 
+/// What errors call the address at `i` among a link's: its own, then its
+/// targets'.
+fn url_field(i: usize) -> String {
+    match i.checked_sub(1) {
+        None => "url".to_owned(),
+        Some(target) => format!("targets[{target}].url"),
+    }
+}
+
 fn destinations(known: &Known, targets: TargetList) -> Result<Vec<Target>> {
     check_targets(&targets.items)?;
     let some = |s: Option<String>| s.filter(|s| !s.is_empty());
     targets
         .items
         .into_iter()
-        .map(|t| {
+        .enumerate()
+        .map(|(i, t)| {
             Ok(Target {
-                url: destination(known, &t.url, "targets")?,
+                url: destination(known, &t.url, &url_field(i + 1))?,
                 country: some(t.country),
                 device: some(t.device),
                 weight: Some(t.weight.unwrap_or(1)),
@@ -200,7 +210,7 @@ pub fn shorten(core: &Core, who: Option<&User>, input: ShortenLink) -> Result<Li
     let row = draft(core, &known(core, who)?, who, input)?;
     let urls: Vec<&str> = row.urls().collect();
     if let Some(i) = core.safety.blocked(&urls, true).iter().position(|b| *b) {
-        return Err(reported(if i == 0 { "url" } else { "targets" }));
+        return Err(reported(&url_field(i)));
     }
     Ok(to_link(core, insert(core, row)?, Vec::new()))
 }
@@ -278,7 +288,7 @@ pub fn update_link(core: &Core, user: &User, input: UpdateLink) -> Result<Link> 
         }
         let urls: Vec<&str> = row.urls().collect();
         if let Some(i) = core.safety.blocked(&urls, true).iter().position(|b| *b) {
-            return Err(reported(if i == 0 { "url" } else { "targets" }));
+            return Err(reported(&url_field(i)));
         }
         row.is_blocked = false;
     }

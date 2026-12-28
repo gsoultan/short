@@ -85,10 +85,13 @@ pub fn app(req: &Request<'_>) -> Response {
     }
 }
 
-/// A file of the app.
+/// A file of the app. The service worker asks for the page by its name.
 #[must_use]
 pub fn file(req: &Request<'_>, name: &str) -> Option<Response> {
-    let f = files().get(name).filter(|_| name != "index.html")?;
+    if name == "index.html" {
+        return Some(app(req));
+    }
+    let f = files().get(name)?;
     // Vite puts a hash of the content in the names under assets/.
     let cache = if name.starts_with("assets/") {
         "public, max-age=31536000, immutable"

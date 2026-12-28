@@ -1,0 +1,99 @@
+@layer theme, base, mantine, components, utilities;
+@import "tailwindcss";
+@import "@mantine/core/styles.layer.css";
+@import "@mantine/charts/styles.layer.css";
+@import "@mantine/notifications/styles.layer.css";
+
+/* The design's colors. Mantine and Tailwind both read them from here. */
+:root {
+  --bg: #fafaf9;
+  --panel: #ffffff;
+  --soft: #f5f5f4;
+  --line: #e4e2de;
+  --edge: #c9c7c3;
+  --ink: #18181b;
+  --mut: #52525b;
+  --pri: #c2410c;
+  --on: #ffffff;
+  --bar: #c2410c;
+  --tint: #ffedd5;
+  --tintink: #9a3412;
+  --bad: #991b1b;
+  --badbg: #fee2e2;
+  --warn: #1e40af;
+  --warnbg: #dbeafe;
+  --good: #166534;
+  --goodbg: #dcfce7;
+}
+
+:root[data-mantine-color-scheme="dark"] {
+  --bg: #18181b;
+  --panel: #232326;
+  --soft: #2e2e32;
+  --line: #3a3a3f;
+  --edge: #5f5f68;
+  --ink: #fafaf9;
+  --mut: #b8b8c0;
+  --pri: #fb923c;
+  --on: #18181b;
+  --bar: #f97316;
+  --tint: #43281a;
+  --tintink: #fdba74;
+  --bad: #fca5a5;
+  --badbg: #4a2023;
+  --warn: #a5c8ff;
+  --warnbg: #1f3056;
+  --good: #86efac;
+  --goodbg: #173a24;
+}
+
+@theme inline {
+  --color-ground: var(--bg);
+  --color-panel: var(--panel);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-mut: var(--mut);
+  --color-pri: var(--pri);
+  --color-bar: var(--bar);
+  --color-tint: var(--tint);
+  --color-tintink: var(--tintink);
+  --color-bad: var(--bad);
+  --color-badbg: var(--badbg);
+  --color-warn: var(--warn);
+  --color-warnbg: var(--warnbg);
+  --color-good: var(--good);
+  --color-goodbg: var(--goodbg);
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-head: "Space Grotesk", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --breakpoint-sm: 45.0625rem;
+}
+
+@layer base {
+  body {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  :focus-visible {
+    outline: 2px solid var(--pri);
+    outline-offset: 2px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .mantine-SegmentedControl-label[data-active] {
+    color: var(--tintink);
+    font-weight: 600;
+  }
+  /* A short link, or anything else to be read letter by letter. */
+  .code {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+}

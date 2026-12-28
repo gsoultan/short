@@ -1,0 +1,12 @@
+// How a failed call says which fields were wrong. The server sends this
+// with each error; it is google/rpc/error_details.proto's message.
+syntax = "proto3";
+
+package google.rpc;
+
+message ErrorInfo {
+  string reason = 1;
+  string domain = 2;
+  // The problem with each field that had one.
+  map<string, string> metadata = 3;
+}
