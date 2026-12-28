@@ -40,7 +40,8 @@ BASE_URL=http://localhost:8080 target/release/short
 
 Open `/` to shorten a link, or `/app` to make an account.
 
-Anyone who can reach the server can make an account. A password can be
+Anyone who can reach the server can make an account. To keep it to
+yourself, make yours, then start the server with `ALLOW_SIGN_UP=0`. A password can be
 changed under Settings, but not reset, since the server sends no email.
 
 ## Configuration
@@ -53,6 +54,7 @@ changed under Settings, but not reset, since the server sends no email.
 | `WORKERS` | all cores | Threads that serve requests. |
 | `TRUST_PROXY` | `0` | `1` when a proxy in front sets `X-Forwarded-For`. The last address in it is the visitor. Set it only then: otherwise visitors can choose their own address. |
 | `ALLOW_ANONYMOUS` | `1` | Whether people without an account may shorten links. |
+| `ALLOW_SIGN_UP` | `1` | Whether people may make an account. Accounts made before keep working. |
 | `GEOIP_DB` | | A country database in MaxMind's format, such as [GeoLite2 Country](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) or [DB-IP Lite](https://db-ip.com/db/download/ip-to-country-lite). Without one, countries are unknown and rules with a country never fit. |
 | `BLOCKLIST_FILE` | | Sites no link may lead to, one host a line. Read again when it changes. |
 | `SAFE_BROWSING_KEY` | | A [Google Safe Browsing](https://developers.google.com/safe-browsing) key. Links are checked when they are made and once a day. The addresses links lead to are sent to Google. |
@@ -95,7 +97,8 @@ https:// {
   is on.
 - On a public server, set `SAFE_BROWSING_KEY` or `BLOCKLIST_FILE`: without
   one, nothing stops people from shortening links to harmful sites. Set
-  `ALLOW_ANONYMOUS=0` if only people with an account should make links.
+  `ALLOW_ANONYMOUS=0` if only people with an account should make links, and
+  `ALLOW_SIGN_UP=0` to take no new accounts.
 
 ## Back up and restore
 

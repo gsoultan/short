@@ -96,6 +96,7 @@ impl Config {
                 host,
                 https,
                 allow_anonymous: flag("ALLOW_ANONYMOUS", true)?,
+                allow_sign_up: flag("ALLOW_SIGN_UP", true)?,
             },
             listen: addr("LISTEN", Some("0.0.0.0:8080"))?.ok_or_else(|| bad("LISTEN", "set"))?,
             data: var("DATA_DIR").unwrap_or_else(|| "data".to_owned()).into(),

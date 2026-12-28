@@ -256,11 +256,16 @@ impl ShortService for Short {
         Ok(SiteInfo {
             host: site.host.clone(),
             allow_anonymous: site.allow_anonymous,
+            allow_sign_up: site.allow_sign_up,
             knows_countries: self.knows_countries,
         })
     }
 
     async fn sign_up(&self, ctx: Ctx, input: SignUp) -> Result<Account> {
+        if !self.core.site.allow_sign_up {
+            let m = "This server isn\u{2019}t taking new accounts.";
+            return Err(Error::new(Code::FORBIDDEN, m));
+        }
         self.limits.sign_up(call(&ctx)?.ip)?;
         let (account, token) = self
             .run_hashing(move |c| usecase::sign_up(c, &input))

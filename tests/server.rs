@@ -310,6 +310,26 @@ fn listing() {
 }
 
 #[test]
+fn sign_ups_can_be_closed() {
+    let mut s = Server::start(&[]);
+    assert_eq!(s.ok("", "GetSite", json!({}))["allowSignUp"], true);
+    let ann = s.sign_up("ann@example.com");
+    s.down();
+    s.set("ALLOW_SIGN_UP", "0");
+    s.up();
+    assert!(s.ok("", "GetSite", json!({})).get("allowSignUp").is_none());
+    let new = json!({"email": "bob@example.com", "password": "correct horse"});
+    let refused = s.rpc("", "SignUp", new.clone());
+    assert_eq!(refused.status, 403, "{refused:?}");
+    // Nor is one made by the refused call.
+    assert_eq!(s.rpc("", "SignIn", new).status, 401);
+    // Those who have an account go on.
+    assert_eq!(s.rpc(&ann, "GetAccount", json!({})).status, 200);
+    let again = json!({"email": "ann@example.com", "password": "correct horse"});
+    assert_eq!(s.rpc("", "SignIn", again).status, 200);
+}
+
+#[test]
 fn changing_a_password_signs_out_everywhere_else() {
     let s = Server::start(&[]);
     let ann = s.sign_up("ann@example.com");
