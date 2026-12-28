@@ -43,6 +43,17 @@ fn to_link(core: &Core, row: LinkRow, recent: Vec<i64>) -> Link {
     }
 }
 
+/// Which address of a link is known to be bad, and whether all are known
+/// to be good.
+fn judge(core: &Core, row: &LinkRow) -> (Option<usize>, bool) {
+    let urls: Vec<&str> = row.urls().collect();
+    let verdicts = core.safety.check(&urls, true);
+    (
+        verdicts.iter().position(|v| *v == Some(true)),
+        verdicts.iter().all(|v| *v == Some(false)),
+    )
+}
+
 /// What new links are checked against, read once for a whole import.
 struct Known {
     /// Every verified host, which no link may lead to.
@@ -165,6 +176,10 @@ fn draft(core: &Core, known: &Known, who: Option<&User>, input: ShortenLink) -> 
         known.mine.get(&host).copied().ok_or_else(problem)?
     };
     check_weight(input.weight, "weight")?;
+    let request_id = input.request_id.filter(|r| !r.is_empty());
+    if request_id.as_ref().is_some_and(|r| r.len() > 64) {
+        return Err(field("request_id", "Use at most 64 characters."));
+    }
     Ok(LinkRow {
         domain_id,
         host: if main { core.site.host.clone() } else { host },
@@ -176,6 +191,7 @@ fn draft(core: &Core, known: &Known, who: Option<&User>, input: ShortenLink) -> 
         password_hash: hash_password(&password)?,
         created_at: now(),
         targets: destinations(known, targets)?,
+        request_id: request_id.filter(|_| who.is_some()),
         ..LinkRow::default()
     })
 }
@@ -208,8 +224,9 @@ fn insert(core: &Core, mut row: LinkRow) -> Result<LinkRow> {
 /// When something in the request is wrong, or the code is taken.
 pub fn shorten(core: &Core, who: Option<&User>, input: ShortenLink) -> Result<Link> {
     let row = draft(core, &known(core, who)?, who, input)?;
-    let urls: Vec<&str> = row.urls().collect();
-    if let Some(i) = core.safety.blocked(&urls, true).iter().position(|b| *b) {
+    // Links can still be made while Safe Browsing is unreachable; the
+    // daily scan checks them again.
+    if let (Some(i), _) = judge(core, &row) {
         return Err(reported(&url_field(i)));
     }
     Ok(to_link(core, insert(core, row)?, Vec::new()))
@@ -227,11 +244,12 @@ pub fn import(core: &Core, user: &User, input: ImportLinks) -> Result<Imported> 
         .map(|l| draft(core, &known, Some(user), l))
         .collect();
     let urls: Vec<&str> = drafts.iter().flatten().flat_map(LinkRow::urls).collect();
-    let mut blocked = core.safety.blocked(&urls, true).into_iter();
+    let mut checked = core.safety.check(&urls, true).into_iter();
     let mut verdicts = Vec::with_capacity(drafts.len());
     for d in &drafts {
         let n = d.as_ref().map_or(0, |d| d.urls().count());
-        verdicts.push(blocked.by_ref().take(n).filter(|b| *b).count() > 0);
+        let all: Vec<_> = checked.by_ref().take(n).collect();
+        verdicts.push(all.contains(&Some(true)));
     }
     let rows = drafts.into_iter().zip(verdicts).map(|(draft, bad)| {
         let made = draft
@@ -286,11 +304,12 @@ pub fn update_link(core: &Core, user: &User, input: UpdateLink) -> Result<Link> 
         if let Some(targets) = input.targets {
             row.targets = destinations(&known, targets)?;
         }
-        let urls: Vec<&str> = row.urls().collect();
-        if let Some(i) = core.safety.blocked(&urls, true).iter().position(|b| *b) {
+        let (bad, good) = judge(core, &row);
+        if let Some(i) = bad {
             return Err(reported(&url_field(i)));
         }
-        row.is_blocked = false;
+        // Without an answer, a blocked link waits for the next scan.
+        row.is_blocked &= !good;
     }
     if let Some(at) = input.expires_at
         && at != row.expires_at.unwrap_or(0)

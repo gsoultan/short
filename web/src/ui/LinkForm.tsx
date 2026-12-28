@@ -8,7 +8,7 @@ import { problem, text, useFields } from '../form';
 import type { Link } from '../gen/short_pb';
 import { aliasProblem, urlProblem } from '../lib/check';
 import { endOf, today } from '../lib/format';
-import { useQueue } from '../queue';
+import { add } from '../queue';
 import { Icon } from './icons';
 import { tell } from './tell';
 
@@ -28,7 +28,6 @@ export function LinkForm({ main, onMade }: { main: string; onMade: (link: Link) 
   const panel = useId();
   const { online } = useNetwork();
   const keeps = useDevice((s) => s.offline);
-  const add = useQueue((s) => s.add);
   const domains = useQuery(methods.listDomains);
   const hosts = [main, ...(domains.data?.domains ?? []).filter((d) => d.verified).map((d) => d.host)];
 
@@ -50,7 +49,7 @@ export function LinkForm({ main, onMade }: { main: string; onMade: (link: Link) 
       const expiresAt = v.until === 'date' ? endOf(v.day) : inDays(v.until);
       const link = { url: v.url.trim(), alias: v.alias.trim(), host: v.host, password: v.password };
       if (!online && keeps) {
-        add({ ...link, expiresAt });
+        await add({ ...link, expiresAt });
         tell('Saved. It’s created when you reconnect.');
       } else {
         onMade(await api.shortenLink({ ...link, expiresAt: BigInt(expiresAt) }));

@@ -1,8 +1,7 @@
 import { Button, Card, PasswordInput, TextInput, Title } from '@mantine/core';
-import { createConnectQueryKey } from '@connectrpc/connect-query';
 import { getRouteApi, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
-import { api, forget, methods, queries, transport } from '../api';
+import { accountKey, api, forget, queries } from '../api';
 import { text, useFields } from '../form';
 import { flush } from '../queue';
 import { Logo } from '../ui/parts';
@@ -30,10 +29,7 @@ export function SignIn() {
       const account = await api[joining ? 'signUp' : 'signIn']({ email: v.email.trim(), password: v.password });
       // Nothing of whoever was here before is shown.
       await forget();
-      queries.setQueryData(
-        createConnectQueryKey({ schema: methods.getAccount, transport, input: {}, cardinality: 'finite' }),
-        account,
-      );
+      queries.setQueryData(accountKey, account);
       router.history.push(next ?? '/app');
       void flush();
     },

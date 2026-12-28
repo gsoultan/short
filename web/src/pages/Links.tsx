@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { methods } from '../api';
 import type { Link } from '../gen/short_pb';
 import { bare, count, day, plural } from '../lib/format';
-import { useQueue, type Waiting } from '../queue';
+import { drop, useWaiting, type Waiting } from '../queue';
 import { EditLink } from '../ui/EditLink';
 import { Icon } from '../ui/icons';
 import { LinkForm } from '../ui/LinkForm';
@@ -90,7 +90,7 @@ export function Links() {
       meta: { passing: !!query },
     },
   );
-  const waiting = useQueue((s) => s.links);
+  const waiting = useWaiting();
   const asked = !!(query || search.show);
   const rows = links.data?.pages.flatMap((p) => p.links) ?? [];
   const mine = asked ? [] : waiting;
@@ -329,7 +329,7 @@ const WaitingLink = ({ link }: { link: Waiting }) => (
 );
 
 const DropWaiting = ({ link }: { link: Waiting }) => (
-  <ActionIcon onClick={() => useQueue.getState().drop(link.id)} aria-label={`Remove the waiting link to ${bare(link.url)}`}>
+  <ActionIcon onClick={() => drop(link.id)} aria-label={`Remove the waiting link to ${bare(link.url)}`}>
     <Icon name="trash" />
   </ActionIcon>
 );

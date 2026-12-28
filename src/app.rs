@@ -129,24 +129,26 @@ impl Shared {
     pub fn scan(&self, online: bool) -> Result<()> {
         let mut last = 0;
         loop {
-            let links = self.db.links_after(last, 500)?;
+            let links = self.db.links_after(last, 50)?;
             let Some(end) = links.last() else {
                 return Ok(());
             };
             last = end.id;
             let urls: Vec<&str> = links.iter().flat_map(LinkRow::urls).collect();
-            let mut verdicts = self.safety.blocked(&urls, online).into_iter();
+            let mut verdicts = self.safety.check(&urls, online).into_iter();
             for link in &links {
                 let n = link.urls().count();
-                let blocked = verdicts.by_ref().take(n).fold(false, |a, b| a | b);
-                // Without asking Safe Browsing there is no telling whether
-                // it was the one that blocked a link.
-                let changed = if blocked {
-                    !link.is_blocked
+                let verdicts: Vec<_> = verdicts.by_ref().take(n).collect();
+                // One bad address is enough; only when all are known to
+                // be good is a link let go.
+                let blocked = if verdicts.contains(&Some(true)) {
+                    true
+                } else if verdicts.contains(&None) {
+                    continue;
                 } else {
-                    link.is_blocked && (online || !self.safety.is_online())
+                    false
                 };
-                if changed {
+                if blocked != link.is_blocked {
                     self.db.set_blocked(link.id, blocked)?;
                     self.routes.forget(link.domain_id, &link.code);
                 }
@@ -261,7 +263,7 @@ fn router(
         let routes = shared.routes.clone();
         r.handle_fn(pattern, async move |_: Ctx, req: &Request<'_>| {
             let host = req.header("host").unwrap_or_default();
-            if routes.is_custom(host) {
+            if routes.domain(host) != Some(1) {
                 pages::missing(&format!("{host}{}", req.path()))
             } else {
                 ui::app(req)

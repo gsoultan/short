@@ -20,9 +20,14 @@ SQLite for links and accounts and
 
 ```sh
 docker build -t short .
-docker run -d --name short -p 8080:8080 -v short:/data \
+docker run -d --name short -p 127.0.0.1:8080:8080 -v short:/data \
   -e BASE_URL=https://sho.rt -e TRUST_PROXY=1 short
 ```
+
+This is for a [proxy](#https-and-other-domains) on the same machine. With
+`TRUST_PROXY=1`, nobody else may reach the port: they could claim any address,
+and so get around the limits on sign-ins and passwords. To try it without a
+proxy, leave `TRUST_PROXY` out and use `BASE_URL=http://localhost:8080`.
 
 Or without Docker, with [Rust](https://rustup.rs) and
 [Bun](https://bun.sh) 1.5:
@@ -57,7 +62,9 @@ reset, since the server sends no email.
 
 ### HTTPS and other domains
 
-Put a proxy in front for HTTPS. With [Caddy](https://caddyserver.com), which
+Put a proxy in front for HTTPS. It must pass on the `Host` header, which
+says whose link it is; a name that is neither the main domain nor a verified
+one has no links. With [Caddy](https://caddyserver.com), which
 gets a certificate for each domain people connect in the app:
 
 ```
@@ -107,6 +114,10 @@ curl https://sho.rt/api/v1/links \
 | `GET /api/v1/links/{id}/stats?days=30` | Read its clicks |
 | `POST /api/v1/links/import` | Make up to 200 links |
 | `GET /api/v1/qr?code=launch` | Draw a QR code |
+
+A key is only for links: keys, domains, webhooks and settings are changed in
+the app. To repeat a request that got no answer, send the same `request_id`
+both times, and only one link is made.
 
 The same calls work over gRPC and Connect, from
 [`api/short.proto`](api/short.proto).

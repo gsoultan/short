@@ -151,6 +151,8 @@ pub struct Call {
     pub token: Option<String>,
     /// Whether it came through the REST API, which always needs a key.
     pub is_rest: bool,
+    /// Whether the caller is known by an API key, not a session.
+    pub by_key: bool,
     /// What to do with the session cookie in the answer.
     pub session: RefCell<Option<Session>>,
 }
@@ -169,6 +171,16 @@ fn user(ctx: &Ctx) -> Result<User> {
         };
         Error::new(Code::UNAUTHORIZED, m)
     })
+}
+
+/// The caller, who must have signed in: a key is for links, so that a
+/// leaked one cannot take the account over or outlive its removal.
+fn person(ctx: &Ctx) -> Result<User> {
+    if call(ctx)?.by_key {
+        let m = "An API key can\u{2019}t do that. Do it in the app.";
+        return Err(Error::new(Code::FORBIDDEN, m));
+    }
+    user(ctx)
 }
 
 /// The service: the usecases, each on a blocking thread.
@@ -204,12 +216,30 @@ impl Short {
         self.run(f).await
     }
 
-    /// The caller, for a change that counts towards their limit.
+    /// [`Short::run_hashing`] when `hashes`, so that nothing else waits
+    /// for passwords.
+    async fn run_with<T: Send + 'static>(
+        &self,
+        hashes: bool,
+        f: impl FnOnce(&Core) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        if hashes {
+            self.run_hashing(f).await
+        } else {
+            self.run(f).await
+        }
+    }
+
+    /// The person changing their account, which counts towards a limit.
     fn changer(&self, ctx: &Ctx) -> Result<User> {
-        let user = user(ctx)?;
+        let user = person(ctx)?;
         self.limits.change(user.id)?;
         Ok(user)
     }
+}
+
+fn is_set(password: &Option<String>) -> bool {
+    password.as_ref().is_some_and(|p| !p.is_empty())
 }
 
 fn start(ctx: &Ctx, token: String) -> Result<()> {
@@ -272,13 +302,9 @@ impl ShortService for Short {
             user(&ctx)?;
         }
         self.limits.create(who.as_ref().map(|u| u.id), call.ip, 1)?;
-        let hashes = input.password.as_ref().is_some_and(|p| !p.is_empty());
-        let work = move |c: &Core| usecase::shorten(c, who.as_ref(), input);
-        if hashes {
-            self.run_hashing(work).await
-        } else {
-            self.run(work).await
-        }
+        let hashes = is_set(&input.password);
+        self.run_with(hashes, move |c| usecase::shorten(c, who.as_ref(), input))
+            .await
     }
 
     async fn list_links(&self, ctx: Ctx, input: ListLinks) -> Result<LinkPage> {
@@ -296,7 +322,8 @@ impl ShortService for Short {
     async fn update_link(&self, ctx: Ctx, input: UpdateLink) -> Result<Link> {
         let user = user(&ctx)?;
         self.limits.create(Some(user.id), call(&ctx)?.ip, 1)?;
-        self.run_hashing(move |c| usecase::update_link(c, &user, input))
+        let hashes = is_set(&input.password);
+        self.run_with(hashes, move |c| usecase::update_link(c, &user, input))
             .await
     }
 
@@ -318,7 +345,8 @@ impl ShortService for Short {
         let user = user(&ctx)?;
         self.limits
             .create(Some(user.id), call(&ctx)?.ip, input.links.len().max(1))?;
-        self.run_hashing(move |c| usecase::import(c, &user, input))
+        let hashes = input.links.iter().any(|l| is_set(&l.password));
+        self.run_with(hashes, move |c| usecase::import(c, &user, input))
             .await
     }
 
@@ -337,7 +365,7 @@ impl ShortService for Short {
     }
 
     async fn list_api_keys(&self, ctx: Ctx, _: ListApiKeys) -> Result<ApiKeys> {
-        let user = user(&ctx)?;
+        let user = person(&ctx)?;
         let keys = self.run(move |c| usecase::list_keys(c, &user)).await?;
         Ok(ApiKeys { keys })
     }
@@ -375,7 +403,7 @@ impl ShortService for Short {
     }
 
     async fn check_domain(&self, ctx: Ctx, input: CheckDomain) -> Result<Domain> {
-        let user = user(&ctx)?;
+        let user = person(&ctx)?;
         self.limits.outside(user.id)?;
         self.run(move |c| usecase::check_domain(c, &user, input.id))
             .await
@@ -389,7 +417,7 @@ impl ShortService for Short {
     }
 
     async fn list_webhooks(&self, ctx: Ctx, _: ListWebhooks) -> Result<Webhooks> {
-        let user = user(&ctx)?;
+        let user = person(&ctx)?;
         let webhooks = self.run(move |c| usecase::list_hooks(c, &user)).await?;
         Ok(Webhooks { webhooks })
     }
@@ -415,7 +443,7 @@ impl ShortService for Short {
     }
 
     async fn list_deliveries(&self, ctx: Ctx, _: ListDeliveries) -> Result<Deliveries> {
-        let user = user(&ctx)?;
+        let user = person(&ctx)?;
         let deliveries = self
             .run(move |c| usecase::list_deliveries(c, &user))
             .await?;
@@ -423,7 +451,7 @@ impl ShortService for Short {
     }
 
     async fn test_webhook(&self, ctx: Ctx, input: TestWebhook) -> Result<Done> {
-        let user = user(&ctx)?;
+        let user = person(&ctx)?;
         self.limits.outside(user.id)?;
         self.run(move |c| usecase::test_hook(c, &user, input.webhook_id))
             .await?;
@@ -432,7 +460,7 @@ impl ShortService for Short {
     }
 
     async fn retry_delivery(&self, ctx: Ctx, input: RetryDelivery) -> Result<Done> {
-        let user = user(&ctx)?;
+        let user = person(&ctx)?;
         self.limits.outside(user.id)?;
         self.run(move |c| usecase::retry_delivery(c, &user, input.id))
             .await?;

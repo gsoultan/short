@@ -184,8 +184,8 @@ impl Redirects {
     async fn open(&self, host: &str, code: &str) -> Result<Arc<LinkRow>, Response> {
         let domain = self.routes.domain(host);
         let shown = || {
-            // A name the server does not know is shown as it was typed.
-            let host = if domain == 1 {
+            // An address of the server is shown as its name.
+            let host = if domain == Some(1) {
                 &self.core.site.host
             } else {
                 host
@@ -202,6 +202,9 @@ impl Redirects {
         {
             return missing();
         }
+        let Some(domain) = domain else {
+            return missing();
+        };
         let link = match self.routes.remembered(domain, code) {
             Some(link) => link,
             None => {

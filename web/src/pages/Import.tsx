@@ -3,9 +3,9 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { useQuery } from '@connectrpc/connect-query';
 import { Link as To } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
-import { api, explain, methods, refreshLinks, useAction } from '../api';
+import { api, explain, isOutage, methods, refreshLinks, useAction } from '../api';
 import type { Link } from '../gen/short_pb';
-import { download } from '../lib/browser';
+import { download, newId } from '../lib/browser';
 import { type Row, SAMPLE, type Sheet } from '../lib/csv';
 import { bare, count, day, lastDay, plural } from '../lib/format';
 import { checkFile, skippedCsv, writeCsv } from '../lib/worker';
@@ -27,6 +27,9 @@ type Step =
 
 const Name = ({ children }: { children: string }) => <span className="code text-ink">{children}</span>;
 
+/** How often a batch is sent when no answer comes. */
+const TRIES = 4;
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Create the links, a batch at a time. Returns the rows that failed. */
@@ -39,8 +42,10 @@ async function send(rows: Row[], onDone: (n: number) => void, isGone: () => bool
       alias: r.alias || undefined,
       host: r.host,
       expiresAt: r.expiresAt ? BigInt(r.expiresAt) : undefined,
+      // So that sending the batch again makes no link twice.
+      requestId: newId(),
     }));
-    for (let pause = 5000; ; pause = Math.min(pause * 2, 60_000)) {
+    for (let pause = 5000, silent = 0; ; pause = Math.min(pause * 2, 60_000)) {
       if (isGone()) return { bad: [...bad, ...rows.slice(i)], stopped: 'The import was stopped.' };
       try {
         const { rows: results } = await api.importLinks({ links });
@@ -50,12 +55,14 @@ async function send(rows: Row[], onDone: (n: number) => void, isGone: () => bool
         });
         break;
       } catch (e) {
-        if (e instanceof ConnectError && e.code === Code.ResourceExhausted) {
+        const busy = e instanceof ConnectError && e.code === Code.ResourceExhausted;
+        if (busy || (isOutage(e) && ++silent < TRIES)) {
           await wait(pause);
           continue;
         }
-        const why = explain(e).message;
-        return { bad: [...bad, ...rows.slice(i).map((r) => ({ ...r, problem: 'Not tried yet.' }))], stopped: why };
+        const problem = (n: number) =>
+          silent && n < BATCH ? 'No answer came, so this link may exist already.' : 'Not tried yet.';
+        return { bad: [...bad, ...rows.slice(i).map((r, n) => ({ ...r, problem: problem(n) }))], stopped: explain(e).message };
       }
     }
     onDone(Math.min(i + BATCH, rows.length));

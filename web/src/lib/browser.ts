@@ -27,3 +27,8 @@ export function download(name: string, type: string, text: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+/** An id nothing else has. */
+export const newId = () =>
+  // Only pages on HTTPS have randomUUID.
+  crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');

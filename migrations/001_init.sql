@@ -34,7 +34,7 @@ CREATE INDEX api_keys_user ON api_keys(user_id);
 -- Domain 1 is the server's own. An unverified claim must not keep the
 -- owner of a domain out, so only verified hosts are unique.
 CREATE TABLE domains (
-  id          INTEGER PRIMARY KEY,
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE,
   host        TEXT NOT NULL COLLATE NOCASE,
   token       TEXT NOT NULL,
@@ -58,8 +58,10 @@ CREATE TABLE links (
   is_blocked    INTEGER NOT NULL DEFAULT 0,
   created_at    INTEGER NOT NULL,
   deleted_at    INTEGER,
+  request_id    TEXT,
   UNIQUE (domain_id, code)
 ) STRICT;
+CREATE UNIQUE INDEX links_request ON links(user_id, request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX links_user ON links(user_id, id);
 CREATE INDEX links_user_clicks ON links(user_id, clicks, id);
 CREATE INDEX links_deleted ON links(deleted_at) WHERE deleted_at IS NOT NULL;

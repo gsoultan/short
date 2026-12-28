@@ -189,3 +189,18 @@ test('import and export', async ({ app, call }) => {
   expect(lines).toHaveLength(452);
   expect(lines[1]).toMatch(/^https:\/\/example\.com\/449,bulk-449,localhost:\d+,2098-05-01,0$/);
 });
+
+test('an import goes on after an answer that got lost', async ({ app, call, context }) => {
+  await app.goto('/app/import');
+  const file = 'url,ending\nhttps://example.com/1,\nhttps://example.com/2,\n';
+  await app.locator('input[type=file]').setInputFiles({ name: 'two.csv', mimeType: 'text/csv', buffer: Buffer.from(file) });
+  let tries = 0;
+  await context.route('**/ImportLinks', async (route) => {
+    if (++tries > 1) return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  await app.getByRole('button', { name: 'Import 2 links' }).click();
+  await expect(app.getByText('2 links imported')).toBeVisible({ timeout: 15_000 });
+  expect((await call('ListLinks')).links).toHaveLength(2);
+});

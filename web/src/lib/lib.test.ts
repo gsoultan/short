@@ -55,6 +55,13 @@ describe('CSV', () => {
       ['x', 'two\nlines'],
     ]);
   });
+  it('takes a quote inside a cell as it is', () => {
+    expect(parse('url,ending\nhttps://a.example/5"tv,x\nhttps://b.example,y')).toHaveLength(3);
+    expect(() => parse('url\n"https://a.example\nhttps://b.example')).toThrow('in row 1 is never closed');
+  });
+  it('reads semicolons', () => {
+    expect(parse('url;ending\nhttps://a.example/?q=1,2;x')[1]).toEqual(['https://a.example/?q=1,2', 'x']);
+  });
   it('writes what it reads', () => {
     const rows = [['a,b', 'c"d'], ['e\nf', '']];
     expect(parse(write(rows))).toEqual(rows);

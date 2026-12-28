@@ -5,7 +5,7 @@ import { Link as To } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { api, forget, keepOffline, methods, refresh, useAction } from '../api';
 import { type Look, useDevice, useLook } from '../device';
-import { useQueue } from '../queue';
+import { dropMine, useWaiting } from '../queue';
 import { Await, Heading, Page } from '../ui/parts';
 import { tell } from '../ui/tell';
 
@@ -38,7 +38,7 @@ export function Settings() {
   const installed = useMediaQuery('(display-mode: standalone)', false, { getInitialValueInEffect: false });
   const site = useQuery(methods.getSite, {}, { staleTime: Number.POSITIVE_INFINITY });
   const account = useQuery(methods.getAccount);
-  const waiting = useQueue((s) => s.links.length);
+  const waiting = useWaiting().length;
 
   const keep = useAction(async (days: string) => {
     await api.updateSettings({ retentionDays: Number(days) });
@@ -47,7 +47,7 @@ export function Settings() {
   });
   const leave = useAction(async () => {
     await api.signOut({});
-    useQueue.setState({ links: [] });
+    await dropMine();
     await forget();
     // A full load, so nothing of this account stays in memory.
     location.assign('/');
@@ -106,7 +106,7 @@ export function Settings() {
             Manage domains
           </Button>
         </Row>
-        <Row name="Keep click history for" about="Older clicks are deleted. Each link’s total stays.">
+        <Row name="Keep click history for" about="Clicks are deleted at this age. A change counts for clicks from then on, and each link’s total stays.">
           <Await query={account}>
             {(a) => (
               <Select
