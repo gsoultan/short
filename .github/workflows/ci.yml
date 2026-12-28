@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  BEERUS_REV: d0edb20a33673b408142d32a5fdfb03d067e64a8
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+      - run: grep -q "$BEERUS_REV" Cargo.toml
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: The contract matches the code
+        run: |
+          cargo install --locked --git https://github.com/gsoultan/beerus --rev "$BEERUS_REV" kakarot-cli
+          kakarot check .
+          kakarot proto .
+          git diff --exit-code api
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: web/package.json
+      - uses: Swatinem/rust-cache@v2
+      - run: bun install --frozen-lockfile
+        working-directory: web
+      - name: The generated client matches the contract
+        run: bun run proto && git diff --exit-code src/gen
+        working-directory: web
+      - run: bun run test
+        working-directory: web
+      - run: bun run build
+        working-directory: web
+      - run: cargo build --locked
+      - run: bunx playwright install --with-deps chromium-headless-shell
+        working-directory: web
+      - run: bun run e2e
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-tests
+          path: web/test-results
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t short .
+      - name: The image runs
+        run: |
+          docker run -d --name short -p 8080:8080 short
+          for _ in $(seq 50); do curl -fs localhost:8080/healthz && break; sleep 0.2; done
+          curl -fs localhost:8080/app | grep -q '<div id="root">'
+          docker run --rm short --version
+          docker stop short
+          test "$(docker inspect -f '{{.State.ExitCode}}' short)" = 0

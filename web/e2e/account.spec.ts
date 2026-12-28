@@ -1,0 +1,122 @@
+import { createHmac } from 'node:crypto';
+import AXE from 'axe-core';
+import { expect, pick, said, test } from './test';
+
+test('add a domain, connect it, use it and remove it', async ({ app, stack }) => {
+  stack.records.length = 0;
+  const host = `go${Date.now()}.example.com`;
+  await app.getByRole('link', { name: 'Domains' }).click();
+  await app.getByLabel('Your domain').fill('nonsense');
+  await app.getByRole('button', { name: 'Add domain' }).click();
+  await expect(app.getByText('Enter a domain, like go.example.com.')).toBeVisible();
+  await app.getByLabel('Your domain').fill(host);
+  await app.getByRole('button', { name: 'Add domain' }).click();
+  const card = app.getByRole('region', { name: host });
+  await card.getByRole('button', { name: 'Check now' }).click();
+  await expect(card.getByText('The TXT record is missing.')).toBeVisible();
+  await card.getByRole('button', { name: 'Copy the TXT value' }).click();
+  stack.records.push(await app.evaluate(() => navigator.clipboard.readText()));
+  await card.getByRole('button', { name: 'Check again' }).click();
+  await said(app, 'is ready to use');
+  await expect(card.getByText('Working')).toBeVisible();
+
+  await card.getByRole('button', { name: 'Remove' }).click();
+  await expect(card).toHaveCount(0);
+  await app.getByRole('button', { name: 'Undo' }).click();
+  await expect(card.getByText('Working')).toBeVisible();
+
+  await app.getByRole('link', { name: 'Links' }).click();
+  await app.getByRole('button', { name: 'Options' }).click();
+  await pick(app, 'Domain', host);
+  await app.getByLabel('Paste a long link').fill('https://example.com');
+  await app.getByLabel('Custom ending').fill('theirs');
+  await app.getByRole('button', { name: 'Shorten' }).click();
+  await expect(app.getByRole('row').filter({ hasText: `${host}/theirs` })).toBeVisible();
+});
+
+test('webhooks', async ({ app, stack }) => {
+  stack.hook.got.length = 0;
+  stack.hook.status = 503;
+  await app.getByRole('link', { name: 'Webhooks' }).click();
+  await app.getByLabel('Send messages to').fill(stack.hook.url);
+  await app.getByRole('button', { name: 'Add webhook' }).click();
+  const secret = (await app.getByRole('region', { name: 'Your new signing secret' }).locator('code').textContent()) ?? '';
+  await app.getByRole('button', { name: 'I’ve saved it' }).click();
+  await app.getByRole('button', { name: 'Send a test' }).click();
+  const sent = app.getByRole('list', { name: 'Sent messages' }).getByRole('listitem').first();
+  await expect(sent).toContainText('Not delivered');
+  await expect(sent).toContainText('Error 503.');
+  stack.hook.status = 204;
+  await sent.getByRole('button', { name: 'Send again' }).click();
+  await expect(sent).toContainText('Delivered');
+  const last = stack.hook.got.at(-1);
+  const signature = String(last?.headers['x-short-signature']);
+  const at = /t=(\d+)/.exec(signature)?.[1];
+  const mac = createHmac('sha256', secret).update(`${at}.${last?.body}`).digest('hex');
+  expect(signature).toBe(`t=${at},v1=${mac}`);
+
+  await app.getByRole('button', { name: 'Turn off' }).click();
+  await expect(app.getByRole('button', { name: 'Turn off' })).toHaveCount(0);
+  await app.getByRole('button', { name: 'Undo' }).click();
+  await expect(app.getByRole('button', { name: 'Turn off' })).toBeVisible();
+});
+
+test('API keys', async ({ app, request }) => {
+  await app.getByRole('link', { name: 'API keys' }).click();
+  await app.getByRole('button', { name: 'Create key' }).click();
+  await expect(app.getByText('Name the program')).toBeVisible();
+  await app.getByLabel('What will use this key?').fill('Release bot');
+  await app.getByRole('button', { name: 'Create key' }).click();
+  const key = await app.getByRole('region', { name: 'Your new key' }).locator('code').textContent();
+  const list = () => request.get('/api/v1/links', { headers: { authorization: `Bearer ${key}` } });
+  expect((await list()).status()).toBe(200);
+  await app.getByRole('button', { name: 'Turn off Release bot' }).click();
+  await said(app, 'Turned off Release bot');
+  expect((await list()).status()).toBe(401);
+  await app.getByRole('button', { name: 'Undo' }).click();
+  await expect(app.getByText('Release bot', { exact: true })).toBeVisible();
+  expect((await list()).status()).toBe(200);
+});
+
+test('settings are kept', async ({ app }) => {
+  await app.getByRole('link', { name: 'Settings' }).click();
+  await app.getByText('Dark', { exact: true }).click();
+  await pick(app, 'Keep click history for', '2 years');
+  await said(app, 'Keeping clicks for 2 years');
+  await app.reload();
+  await expect(app.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
+  await expect(app.getByRole('combobox', { name: 'Keep click history for' })).toHaveValue('2 years');
+});
+
+test('a session that ended leads to signing in', async ({ app }) => {
+  await app.waitForLoadState('networkidle');
+  await app.context().clearCookies();
+  await app.getByRole('link', { name: 'API keys' }).click();
+  await expect(app).toHaveURL(/sign-in\?next=%2Fapp%2Fapi-keys/);
+});
+
+for (const [look, width] of [['light', 1280], ['dark', 1280], ['light', 360], ['dark', 360]] as const) {
+  test(`every page can be used by everyone, ${look} at ${width}`, async ({ app, call }) => {
+    const { id } = await call('ShortenLink', { url: 'https://example.com', alias: `axe-${look}-${width}`, targets: { items: [{ url: 'https://id.example', country: 'ID' }, { url: 'https://b.example' }] } });
+    await call('ShortenLink', { url: 'https://example.com', expiresAt: '3000000000' });
+    await call('CreateApiKey', { name: 'x' });
+    await call('AddDomain', { host: `${look}${width}.example.com` });
+    await app.evaluate((l) => localStorage.setItem('short.device', JSON.stringify({ state: { look: l, offline: false }, version: 0 })), look);
+    const pages = ['/', '/app', `/app?edit=${id}`, `/app/links/${id}`, `/app/links/${id}/routes`, '/app/import', '/app/domains', '/app/webhooks', '/app/api-keys', '/app/settings', '/app/sign-in'];
+    await app.setViewportSize({ width, height: 800 });
+    for (const path of pages) {
+      await app.goto(path);
+      await app.waitForLoadState('networkidle');
+      await app.waitForTimeout(300);
+      const wide = await app.evaluate(() => document.documentElement.scrollWidth);
+      expect.soft(wide, `${path} fits ${width}`).toBeLessThanOrEqual(width);
+      const found = await app.evaluate(async (src) => {
+        // The page's policy allows no scripts but its own, so this runs from here.
+        const axe = new Function(`${src}; return axe;`)();
+        const { violations } = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
+        return violations.map((v: any) => `${v.id}: ${v.nodes.map((n: any) => n.html.slice(0, 160)).slice(0, 3).join(' | ')}`);
+      }, AXE.source);
+      expect.soft(found, `${path} at ${width}`).toEqual([]);
+    }
+  });
+}

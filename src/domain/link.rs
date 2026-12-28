@@ -13,8 +13,10 @@ pub const MAX_IMPORT: usize = 200;
 pub const DEVICES: [&str; 3] = ["phone", "tablet", "computer"];
 
 /// First path segments short itself serves, which no link may take.
-const RESERVED: [&str; 10] = [
+/// (`index` is the app's page to its service worker.)
+const RESERVED: [&str; 11] = [
     "app", "api", "assets", "healthz", "static", "admin", "login", "robots", "favicon", "metrics",
+    "index",
 ];
 
 /// Another address a link can lead to. With a `country` or `device` it is
