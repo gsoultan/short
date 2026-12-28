@@ -12,7 +12,7 @@ pub const SESSION_SECS: i64 = 30 * 24 * 60 * 60;
 const EXTEND_SECS: i64 = 24 * 60 * 60;
 const MAX_KEYS: usize = 50;
 
-fn start_session(core: &Core, user: i64) -> Result<String> {
+pub(super) fn start_session(core: &Core, user: i64) -> Result<String> {
     let token = random_base62(43);
     core.store
         .insert_session(&sha256(&token), user, now() + SESSION_SECS)?;

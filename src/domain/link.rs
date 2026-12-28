@@ -14,9 +14,9 @@ pub const DEVICES: [&str; 3] = ["phone", "tablet", "computer"];
 
 /// First path segments short itself serves, which no link may take.
 /// (`index` is the app's page to its service worker.)
-const RESERVED: [&str; 11] = [
+const RESERVED: [&str; 12] = [
     "app", "api", "assets", "healthz", "static", "admin", "login", "robots", "favicon", "metrics",
-    "index",
+    "index", "setup",
 ];
 
 /// Another address a link can lead to. With a `country` or `device` it is

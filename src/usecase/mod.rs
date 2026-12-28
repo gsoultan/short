@@ -8,6 +8,7 @@ mod hooks;
 mod links;
 pub mod password;
 pub mod ports;
+mod server;
 
 use std::sync::Arc;
 
@@ -19,9 +20,10 @@ pub use accounts::*;
 pub use domains::*;
 pub use hooks::*;
 pub use links::*;
+pub use server::*;
 
 use crate::domain::Site;
-use ports::{ClickStats, Dns, RouteCache, Safety, Store};
+use ports::{ClickStats, Disk, Dns, RouteCache, Safety, Store};
 
 /// How long something deleted can be brought back, in seconds.
 pub const UNDO_SECS: i64 = 24 * 60 * 60;
@@ -30,6 +32,10 @@ pub const UNDO_SECS: i64 = 24 * 60 * 60;
 pub struct Core {
     /// Where the server is reached.
     pub site: Site,
+    /// Who may use it.
+    pub access: Access,
+    /// Where its data is.
+    pub disk: Arc<dyn Disk>,
     /// The database.
     pub store: Arc<dyn Store>,
     /// Click history.

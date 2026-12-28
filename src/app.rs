@@ -14,6 +14,7 @@ use kinetio_http::{Request, Response, StatusCode};
 
 use crate::clicks_worker::ClickQueue;
 use crate::config::Config;
+use crate::data::DataFolder;
 use crate::data::clicks::Clicks;
 use crate::data::dns::TxtClient;
 use crate::data::geo::Geo;
@@ -27,8 +28,8 @@ use crate::http::{pages, ui};
 use crate::limits::Limits;
 use crate::service::{Short, ShortEndpoints};
 use crate::telemetry;
-use crate::usecase::Core;
 use crate::usecase::ports::{LinkRow, Links, RouteCache, Safety, Store};
+use crate::usecase::{Access, Core};
 use crate::webhooks::Webhooks;
 
 /// The largest request: an import of 200 long addresses.
@@ -79,6 +80,8 @@ impl Shared {
         let routes = Arc::new(Routes::new(store.clone())?);
         let core = Arc::new(Core {
             site: config.site.clone(),
+            access: Access::open(&*db, config.fixed)?,
+            disk: Arc::new(DataFolder(config.data.clone())),
             store,
             clicks: clicks.clone(),
             safety: safety.clone(),
@@ -105,6 +108,12 @@ impl Shared {
             queue,
             webhooks,
         }))
+    }
+
+    /// The code that sets this server up, while it is new.
+    #[must_use]
+    pub fn setup_code(&self) -> Option<String> {
+        self.core.access.setup_code()
     }
 
     /// Where clicks go.
@@ -209,6 +218,20 @@ fn api(logger: &Logger, https: bool) -> Vec<Middleware> {
     ]
 }
 
+/// What to say to someone who opened a new server at another address than
+/// `BASE_URL`, where the app would not work after the setup.
+fn new_server(routes: &Routes, core: &Core, req: &Request<'_>) -> Option<Response> {
+    let host = req.header("host").unwrap_or_default();
+    (routes.domain(host) != Some(1)).then(|| {
+        let url = core.site.short_url(&core.site.host, "setup");
+        Response::text(format!(
+            "This server is new. Set it up at {url}\n\n\
+             If people reach it at another address, set BASE_URL to that and start it again.\n"
+        ))
+        .header("cache-control", "no-store")
+    })
+}
+
 fn router(
     shared: &Arc<Shared>,
     eps: &ShortEndpoints,
@@ -262,24 +285,6 @@ fn router(
         },
     );
 
-    // The app is on the main domain only: a custom domain belongs to one
-    // account, and has nothing but its links.
-    for pattern in ["GET /{$}", "GET /app", "GET /app/{rest...}"] {
-        let routes = shared.routes.clone();
-        r.handle_fn(pattern, async move |_: Ctx, req: &Request<'_>| {
-            let host = req.header("host").unwrap_or_default();
-            if routes.domain(host) != Some(1) {
-                pages::missing(&format!("{host}{}", req.path()))
-            } else {
-                ui::app(req)
-            }
-        });
-    }
-    r.handle_fn("GET /assets/{name}", async |_: Ctx, req: &Request<'_>| {
-        let name = format!("assets/{}", req.param("name").unwrap_or_default());
-        ui::file(req, &name).unwrap_or_else(|| Response::new(StatusCode::NOT_FOUND))
-    });
-
     let redirects = Rc::new(Redirects {
         core: shared.core.clone(),
         routes: shared.routes.clone(),
@@ -290,6 +295,41 @@ fn router(
         trust_proxy: shared.config.trust_proxy.clone(),
         outcomes: redirect::outcomes(),
     });
+
+    // The app is on the main domain only: a custom domain belongs to one
+    // account, and has nothing but its links.
+    for pattern in ["GET /{$}", "GET /app", "GET /app/{rest...}"] {
+        let (routes, core) = (shared.routes.clone(), shared.core.clone());
+        r.handle_fn(pattern, async move |_: Ctx, req: &Request<'_>| {
+            let host = req.header("host").unwrap_or_default();
+            if core.access.needs_setup() {
+                new_server(&routes, &core, req).unwrap_or_else(|| {
+                    Response::new(StatusCode::FOUND)
+                        .header("location", "/setup")
+                        .header("cache-control", "no-store")
+                })
+            } else if routes.domain(host) != Some(1) {
+                pages::missing(&format!("{host}{}", req.path()))
+            } else {
+                ui::app(req)
+            }
+        });
+    }
+    let setup = redirects.clone();
+    let (routes, core) = (shared.routes.clone(), shared.core.clone());
+    r.handle_fn("GET /setup", async move |_: Ctx, req: &Request<'_>| {
+        if core.access.needs_setup() {
+            new_server(&routes, &core, req).unwrap_or_else(|| ui::app(req))
+        } else {
+            // A link from before this page may have the name.
+            setup.visit(req, "setup").await
+        }
+    });
+    r.handle_fn("GET /assets/{name}", async |_: Ctx, req: &Request<'_>| {
+        let name = format!("assets/{}", req.param("name").unwrap_or_default());
+        ui::file(req, &name).unwrap_or_else(|| Response::new(StatusCode::NOT_FOUND))
+    });
+
     let get = redirects.clone();
     r.handle_fn("GET /{code}", async move |_: Ctx, req: &Request<'_>| {
         let code = req.param("code").unwrap_or_default();

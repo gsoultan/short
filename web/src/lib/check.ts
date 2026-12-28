@@ -28,3 +28,8 @@ export function urlProblem(raw: string, whenEmpty = 'Paste a link to shorten.'):
 export function aliasProblem(alias: string): string {
   return !alias || /^[A-Za-z0-9-]{3,32}$/.test(alias) ? '' : 'Use 3 to 32 letters, numbers or hyphens.';
 }
+
+export const emailProblem = (email: string) =>
+  /^\S+@\S+\.\S+$/.test(email.trim()) ? '' : 'Enter an email address, like you@example.com.';
+
+export const newPasswordProblem = (password: string) => (password.length >= 10 ? '' : 'Use at least 10 characters.');

@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto';
-import AXE from 'axe-core';
-import { expect, pick, said, test } from './test';
+import { barriers, expect, pick, said, test } from './test';
 
 test('add a domain, connect it, use it and remove it', async ({ app, stack }) => {
   stack.records.length = 0;
@@ -138,13 +137,7 @@ for (const [look, width] of [['light', 1280], ['dark', 1280], ['light', 360], ['
       await app.waitForTimeout(300);
       const wide = await app.evaluate(() => document.documentElement.scrollWidth);
       expect.soft(wide, `${path} fits ${width}`).toBeLessThanOrEqual(width);
-      const found = await app.evaluate(async (src) => {
-        // The page's policy allows no scripts but its own, so this runs from here.
-        const axe = new Function(`${src}; return axe;`)();
-        const { violations } = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
-        return violations.map((v: any) => `${v.id}: ${v.nodes.map((n: any) => n.html.slice(0, 160)).slice(0, 3).join(' | ')}`);
-      }, AXE.source);
-      expect.soft(found, `${path} at ${width}`).toEqual([]);
+      expect.soft(await barriers(app), `${path} at ${width}`).toEqual([]);
     }
   });
 }

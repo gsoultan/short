@@ -42,6 +42,8 @@ function countries(): Buffer {
 
 export interface Stack {
   url: string;
+  /** The link in the log that sets the server up. */
+  setupLink: string;
   /** TXT records the DNS server answers with. */
   records: string[];
   /** Where a webhook can be sent, and what arrived there. */
@@ -56,7 +58,8 @@ export const PHONE =
 export const LAPTOP =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
-export async function start(port: number): Promise<Stack> {
+/** `isNew` leaves the setup to the test; else it is done, and open to all. */
+export async function start(port: number, { isNew = false } = {}): Promise<Stack> {
   const dir = mkdtempSync(join(tmpdir(), 'short-'));
   writeFileSync(join(dir, 'geo.mmdb'), countries());
   writeFileSync(join(dir, 'blocked.txt'), 'unsafe.example\n');
@@ -91,7 +94,7 @@ export async function start(port: number): Promise<Stack> {
   const url = `http://localhost:${port}`;
   const child: ChildProcess = spawn(process.env.SHORT_BIN ?? join(root, 'target/debug/short'), {
     cwd: root,
-    stdio: process.env.SHOW_LOG ? 'inherit' : 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
     env: {
       BASE_URL: url,
       LISTEN: `127.0.0.1:${port}`,
@@ -104,14 +107,42 @@ export async function start(port: number): Promise<Stack> {
       ALLOW_PRIVATE_WEBHOOKS: '1',
     },
   });
+  let [log, setupLink] = ['', ''];
+  child.stderr?.on('data', (d) => {
+    if (process.env.SHOW_LOG) process.stderr.write(d);
+    // A line can come in pieces.
+    if (setupLink) return;
+    log += d;
+    setupLink = /(\S+\/setup#\S+)\n/.exec(log)?.[1] ?? '';
+  });
   for (let i = 0; ; i++) {
-    if (child.exitCode !== null || i > 200) throw new Error('the server did not start');
-    if (await fetch(`${url}/healthz`).then((r) => r.ok, () => false)) break;
+    if (child.exitCode !== null || i > 200) {
+      child.kill();
+      throw new Error('the server did not start');
+    }
+    if (await fetch(`${url}/healthz`).then((r) => r.ok, () => false) && setupLink) break;
     await new Promise((r) => setTimeout(r, 50));
+  }
+
+  if (!isNew) {
+    const done = await fetch(`${url}/short.ShortService/FinishSetup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        code: setupLink.split('#')[1],
+        email: 'admin@example.com',
+        password: 'correct horse',
+        retentionDays: 365,
+        allowSignUp: true,
+        allowAnonymous: true,
+      }),
+    });
+    if (!done.ok) throw new Error(`the setup failed: ${await done.text()}`);
   }
 
   return {
     url,
+    setupLink,
     records,
     hook,
     visit: (path, { ip = '200.0.0.1', agent = LAPTOP, referer = '' } = {}) =>

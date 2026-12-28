@@ -6,6 +6,8 @@ import { type ReactNode, useState } from 'react';
 import { api, forget, keepOffline, methods, refresh, useAction } from '../api';
 import { type Look, useDevice, useLook } from '../device';
 import { text, useFields } from '../form';
+import { newPasswordProblem } from '../lib/check';
+import { KEEP, size } from '../lib/format';
 import { dropMine, useWaiting } from '../queue';
 import { Await, Heading, Page } from '../ui/parts';
 import { tell } from '../ui/tell';
@@ -27,18 +29,12 @@ const Row = ({ name, about, children }: { name: string; about: ReactNode; childr
   </div>
 );
 
-const PERIODS = [
-  { value: '90', label: '90 days' },
-  { value: '365', label: '1 year' },
-  { value: '730', label: '2 years' },
-];
-
 function ChangePassword({ email, close }: { email?: string; close: () => void }) {
   const { form, props } = useFields({
     initial: { current: '', password: '' },
     check: (v) => ({
       current: v.current ? '' : 'Enter the password you use now.',
-      password: v.password.length >= 10 ? '' : 'Use at least 10 characters.',
+      password: newPasswordProblem(v.password),
     }),
     save: async (v) => {
       await api.changePassword(v);
@@ -72,6 +68,53 @@ function ChangePassword({ email, close }: { email?: string; close: () => void })
   );
 }
 
+/** What only the server's admin sees. */
+function Server() {
+  const server = useQuery(methods.getServer);
+  const save = useAction(async (change: { allowSignUp?: boolean; allowAnonymous?: boolean }) => {
+    if (!server.data) return;
+    const { allowSignUp, allowAnonymous } = server.data;
+    await api.updateServer({ allowSignUp, allowAnonymous, ...change });
+    await refresh(methods.getServer, methods.getSite);
+    tell('Saved');
+  });
+  return (
+    <Section title="This server">
+      <Await query={server}>
+        {(s) => (
+          <>
+            <Row
+              name="Anyone can make an account"
+              about={s.signUpIsFixed ? 'Set by ALLOW_SIGN_UP on the server.' : 'Accounts made before keep working when this is off.'}
+            >
+              <Switch
+                aria-label="Anyone can make an account"
+                checked={s.allowSignUp}
+                disabled={s.signUpIsFixed || save.isPending}
+                onChange={(e) => save.mutate({ allowSignUp: e.currentTarget.checked })}
+              />
+            </Row>
+            <Row
+              name="Visitors can shorten links"
+              about={s.anonymousIsFixed ? 'Set by ALLOW_ANONYMOUS on the server.' : 'Without an account, on the front page.'}
+            >
+              <Switch
+                aria-label="Visitors can shorten links"
+                checked={s.allowAnonymous}
+                disabled={s.anonymousIsFixed || save.isPending}
+                onChange={(e) => save.mutate({ allowAnonymous: e.currentTarget.checked })}
+              />
+            </Row>
+            <Row name="Database" about={<span className="code">{s.folder}</span>}>
+              {s.freeBytes > 0n && <span className="text-mut">{size(s.freeBytes)} free</span>}
+            </Row>
+          </>
+        )}
+      </Await>
+    </Section>
+  );
+}
+
 export function Settings() {
   const [changing, setChanging] = useState(false);
   const [look] = useLook();
@@ -84,7 +127,7 @@ export function Settings() {
   const keep = useAction(async (days: string) => {
     await api.updateSettings({ retentionDays: Number(days) });
     await refresh(methods.getAccount);
-    tell(`Keeping clicks for ${PERIODS.find((p) => p.value === days)?.label}`);
+    tell(`Keeping clicks for ${KEEP.find((p) => p.value === days)?.label}`);
   });
   const leave = useAction(async () => {
     await api.signOut({});
@@ -153,7 +196,7 @@ export function Settings() {
               <Select
                 aria-label="Keep click history for"
                 w={150}
-                data={PERIODS}
+                data={KEEP}
                 disabled={keep.isPending}
                 value={String(a.retentionDays)}
                 onChange={(v) => v && v !== String(a.retentionDays) && keep.mutate(v)}
@@ -188,6 +231,7 @@ export function Settings() {
         </Row>
         {changing && <ChangePassword email={account.data?.email} close={() => setChanging(false)} />}
       </Section>
+      {account.data?.isAdmin && <Server />}
     </Page>
   );
 }

@@ -9,7 +9,9 @@ pub mod routes;
 pub mod safety;
 pub mod store;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use crate::usecase::ports::Disk;
 
 /// Create a folder, with its parents, that only this user can open: the
 /// data holds password hashes and signing keys. One that is there stays
@@ -22,6 +24,21 @@ pub fn private_folder(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
     b.recursive(true).create(path)
+}
+
+/// The folder with the server's data.
+pub struct DataFolder(pub PathBuf);
+
+impl Disk for DataFolder {
+    fn folder(&self) -> String {
+        let whole = std::path::absolute(&self.0);
+        whole.as_ref().unwrap_or(&self.0).display().to_string()
+    }
+
+    fn free(&self) -> Option<i64> {
+        let disk = rustix::fs::statvfs(&self.0).ok()?;
+        i64::try_from(disk.f_bavail.saturating_mul(disk.f_frsize)).ok()
+    }
 }
 
 /// Create a file, if it is missing, and let only this user read it.

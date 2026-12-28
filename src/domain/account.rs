@@ -29,6 +29,9 @@ pub struct Account {
     /// How many days of click history it keeps.
     #[proto(2)]
     pub retention_days: i32,
+    /// Whether it may change the server's settings.
+    #[proto(3)]
+    pub is_admin: bool,
 }
 
 /// Creates an account and signs in.

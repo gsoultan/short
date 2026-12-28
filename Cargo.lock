@@ -1629,6 +1629,7 @@ dependencies = [
  "rusqlite",
  "rusqlite_migration",
  "rust-embed",
+ "rustix",
  "serde_json",
  "sha2",
  "talus",

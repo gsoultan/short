@@ -90,6 +90,10 @@
     color: var(--tintink);
     font-weight: 600;
   }
+  /* Off and disabled, a switch would vanish into a dark card. */
+  .mantine-Switch-input:disabled ~ .mantine-Switch-track {
+    border-color: var(--edge);
+  }
   /* A short link, or anything else to be read letter by letter. */
   .code {
     font-family: var(--font-mono);

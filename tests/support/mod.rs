@@ -3,11 +3,12 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -22,6 +23,7 @@ pub struct Server {
     pub addr: SocketAddr,
     pub dir: TempDir,
     env: Vec<(String, String)>,
+    log: Arc<Mutex<String>>,
     pub agent: Agent,
 }
 
@@ -59,7 +61,43 @@ pub fn read(r: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Answer 
 }
 
 impl Server {
+    /// A server that its admin set up and left open to all.
     pub fn start(env: &[(&str, &str)]) -> Server {
+        let s = Server::fresh(env);
+        let mut admin = s.setup();
+        admin["allowSignUp"] = json!(true);
+        admin["allowAnonymous"] = json!(true);
+        s.ok("", "FinishSetup", admin);
+        s
+    }
+
+    /// What finishes the setup of a new server.
+    pub fn setup(&self) -> Value {
+        json!({
+            "code": self.setup_code(),
+            "email": "admin@example.com",
+            "password": "correct horse",
+            "retentionDays": 365,
+        })
+    }
+
+    /// The newest setup code in the log.
+    pub fn setup_code(&self) -> String {
+        let mut code = String::new();
+        eventually("the log has a setup code", || {
+            let log = self.log.lock().unwrap();
+            let line = log.lines().rfind(|l| l.contains("enter the code"));
+            code = line
+                .and_then(|l| l.split(' ').next_back())
+                .unwrap_or_default()
+                .to_owned();
+            !code.is_empty()
+        });
+        code
+    }
+
+    /// A new server, before its setup.
+    pub fn fresh(env: &[(&str, &str)]) -> Server {
         let dir = tempfile::tempdir().unwrap();
         let env = env
             .iter()
@@ -76,6 +114,7 @@ impl Server {
             addr: ([127, 0, 0, 1], 0).into(),
             dir,
             env,
+            log: Arc::default(),
             agent: Agent::new_with_config(agent),
         };
         // Below the ports the system hands out, so nothing takes it while
@@ -108,15 +147,19 @@ impl Server {
     }
 
     pub fn up(&mut self) {
-        let child = self
-            .command()
-            .stderr(if std::env::var_os("SHOW_LOG").is_some() {
-                Stdio::inherit()
-            } else {
-                Stdio::null()
-            })
-            .spawn()
-            .unwrap();
+        let mut child = self.command().stderr(Stdio::piped()).spawn().unwrap();
+        let (stderr, log) = (child.stderr.take().unwrap(), self.log.clone());
+        std::thread::spawn(move || {
+            let show = std::env::var_os("SHOW_LOG").is_some();
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if show {
+                    eprintln!("{line}");
+                }
+                let mut log = log.lock().unwrap();
+                log.push_str(&line);
+                log.push('\n');
+            }
+        });
         self.child = Some(child);
         eventually("the server answers", || {
             TcpStream::connect(self.addr).is_ok()

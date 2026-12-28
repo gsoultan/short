@@ -54,6 +54,13 @@ const signIn = createRoute({
   component: lazyRouteComponent(() => import('./pages/SignIn'), 'SignIn'),
 });
 
+/** Only a new server answers here; see `/setup` in the server. */
+const setup = createRoute({
+  getParentRoute: () => root,
+  path: '/setup',
+  component: lazyRouteComponent(() => import('./pages/Setup'), 'Setup'),
+});
+
 const account = {
   queryKey: accountKey,
   queryFn: () => callUnaryMethod(transport, methods.getAccount, {}),
@@ -140,6 +147,7 @@ export const router = createRouter({
   routeTree: root.addChildren([
     landing,
     signIn,
+    setup,
     app.addChildren([links, clicks, routes, imports, domains, webhooks, apiKeys, settings]),
   ]),
   defaultPreload: 'intent',

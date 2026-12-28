@@ -10,13 +10,13 @@ use kakarot::{Code, Ctx, Error, Result, auth};
 use kinetio::sync::Semaphore;
 
 use crate::domain::{
-    Account, AddDomain, ApiKeys, ChangePassword, CheckDomain, CreateApiKey, CreateWebhook,
-    CreatedApiKey, CreatedWebhook, DeleteLink, DeleteWebhook, Deliveries, Domain, Domains, Done,
-    GetAccount, GetLink, GetOverview, GetQrCode, GetSite, GetStats, ImportLinks, Imported, Link,
-    LinkPage, ListApiKeys, ListDeliveries, ListDomains, ListLinks, ListWebhooks, Overview, QrCode,
-    RemoveDomain, RestoreApiKey, RestoreLink, RestoreWebhook, RetryDelivery, RevokeApiKey,
-    ShortenLink, SignIn, SignOut, SignUp, SiteInfo, Stats, TestWebhook, UpdateLink, UpdateSettings,
-    User, Webhooks,
+    Account, AddDomain, ApiKeys, ChangePassword, CheckDomain, CheckSetup, CreateApiKey,
+    CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink, DeleteWebhook, Deliveries, Domain,
+    Domains, Done, FinishSetup, GetAccount, GetLink, GetOverview, GetQrCode, GetServer, GetSite,
+    GetStats, ImportLinks, Imported, Link, LinkPage, ListApiKeys, ListDeliveries, ListDomains,
+    ListLinks, ListWebhooks, Overview, QrCode, RemoveDomain, RestoreApiKey, RestoreLink,
+    RestoreWebhook, RetryDelivery, RevokeApiKey, ServerInfo, ShortenLink, SignIn, SignOut, SignUp,
+    SiteInfo, Stats, TestWebhook, UpdateLink, UpdateServer, UpdateSettings, User, Webhooks,
 };
 use crate::limits::Limits;
 use crate::usecase::{self, Core};
@@ -28,6 +28,19 @@ pub trait ShortService {
     /// What the app needs to know before anyone signs in.
     #[grpc]
     async fn get_site(&self, ctx: Ctx, input: GetSite) -> Result<SiteInfo>;
+
+    /// Check the code from a new server's log.
+    #[grpc]
+    async fn check_setup(&self, ctx: Ctx, input: CheckSetup) -> Result<ServerInfo>;
+    /// Set a new server up: make the admin's account and sign in.
+    #[grpc]
+    async fn finish_setup(&self, ctx: Ctx, input: FinishSetup) -> Result<Account>;
+    /// Read the server's settings.
+    #[grpc]
+    async fn get_server(&self, ctx: Ctx, input: GetServer) -> Result<ServerInfo>;
+    /// Change who may use the server.
+    #[grpc]
+    async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo>;
 
     /// Create an account and sign in.
     #[grpc]
@@ -252,17 +265,46 @@ fn start(ctx: &Ctx, token: String) -> Result<()> {
 
 impl ShortService for Short {
     async fn get_site(&self, _: Ctx, _: GetSite) -> Result<SiteInfo> {
-        let site = &self.core.site;
+        let (site, rules) = (&self.core.site, self.core.access.rules());
         Ok(SiteInfo {
             host: site.host.clone(),
-            allow_anonymous: site.allow_anonymous,
-            allow_sign_up: site.allow_sign_up,
+            allow_anonymous: rules.anonymous,
+            allow_sign_up: rules.sign_up,
             knows_countries: self.knows_countries,
+            needs_setup: self.core.access.needs_setup(),
         })
     }
 
+    async fn check_setup(&self, ctx: Ctx, input: CheckSetup) -> Result<ServerInfo> {
+        self.limits.setup(call(&ctx)?.ip)?;
+        self.run(move |c| usecase::check_setup(c, &input.code))
+            .await
+    }
+
+    async fn finish_setup(&self, ctx: Ctx, input: FinishSetup) -> Result<Account> {
+        let ip = call(&ctx)?.ip;
+        self.limits.setup(ip)?;
+        let (account, token) = self
+            .run_hashing(move |c| usecase::finish_setup(c, &input))
+            .await?;
+        self.limits.signed_in(&account.email, ip);
+        start(&ctx, token)?;
+        Ok(account)
+    }
+
+    async fn get_server(&self, ctx: Ctx, _: GetServer) -> Result<ServerInfo> {
+        let user = person(&ctx)?;
+        self.run(move |c| usecase::get_server(c, &user)).await
+    }
+
+    async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::update_server(c, &user, &input))
+            .await
+    }
+
     async fn sign_up(&self, ctx: Ctx, input: SignUp) -> Result<Account> {
-        if !self.core.site.allow_sign_up {
+        if !self.core.access.rules().sign_up {
             let m = "This server isn\u{2019}t taking new accounts.";
             return Err(Error::new(Code::FORBIDDEN, m));
         }
@@ -327,7 +369,7 @@ impl ShortService for Short {
     async fn shorten_link(&self, ctx: Ctx, input: ShortenLink) -> Result<Link> {
         let call = call(&ctx)?;
         let who = auth::from::<User>(&ctx).cloned();
-        if who.is_none() && (call.is_rest || !self.core.site.allow_anonymous) {
+        if who.is_none() && (call.is_rest || !self.core.access.rules().anonymous) {
             user(&ctx)?;
         }
         self.limits.create(who.as_ref().map(|u| u.id), call.ip, 1)?;

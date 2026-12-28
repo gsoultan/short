@@ -67,3 +67,18 @@ const isoDate = (d: Date) =>
 /** The last day of something that ends at `seconds`; empty when it does not. */
 export const lastDay = (seconds: bigint | number) => (Number(seconds) ? isoDate(new Date(ms(seconds) - 1000)) : '');
 export const today = () => isoDate(new Date());
+
+/** How long click history can be kept, in days. */
+export const KEEP = [
+  { value: '90', label: '90 days' },
+  { value: '365', label: '1 year' },
+  { value: '730', label: '2 years' },
+];
+
+/** A number of bytes, like "42 GB". */
+export function size(bytes: bigint) {
+  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
+  let [n, i] = [Number(bytes), 0];
+  for (; n >= 1000 && i < units.length - 1; i++) n /= 1000;
+  return n.toLocaleString('en-US', { style: 'unit', unit: units[i], maximumFractionDigits: n < 10 ? 1 : 0 });
+}

@@ -63,7 +63,7 @@ export const theme = createTheme({
         return {
           root: {
             '--button-bg': bg,
-            '--button-hover': solid ? `color-mix(in srgb, ${bg}, #fff 12%)` : 'var(--soft)',
+            '--button-hover': solid ? `color-mix(in srgb, ${bg}, #fff 8%)` : 'var(--soft)',
             '--button-bd': `1px solid ${edge}`,
             '--button-color': c ? undefined : color,
           },

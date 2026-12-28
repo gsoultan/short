@@ -1,4 +1,5 @@
 import { type APIResponse, test as base, expect, type Page } from 'playwright/test';
+import AXE from 'axe-core';
 import { type Stack, start } from './server';
 
 let people = 0;
@@ -57,3 +58,12 @@ export async function pick(page: Page, label: string, option: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
+
+/** What keeps some people from using the page as it is now. */
+export const barriers = (page: Page) =>
+  page.evaluate(async (src) => {
+    // The page's policy allows no scripts but its own, so this runs from here.
+    const axe = new Function(`${src}; return axe;`)();
+    const { violations } = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
+    return violations.map((v: any) => `${v.id}: ${v.nodes.map((n: any) => n.html.slice(0, 160)).slice(0, 3).join(' | ')}`);
+  }, AXE.source);
