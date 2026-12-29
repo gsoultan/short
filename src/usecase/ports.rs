@@ -6,7 +6,7 @@ use kakarot::Result;
 use super::Rules;
 use crate::domain::{
     Account, ApiKey, Checker, Delivery, Domain, Metrics, Overview, Role, SiteRule, Stats,
-    Suspended, Target, User, UserInfo, Webhook,
+    Suspended, Target, User, UserInfo, VersionInfo, Webhook,
 };
 
 /// A stored link.
@@ -138,6 +138,10 @@ pub trait Accounts {
     fn rules(&self) -> Result<Option<Rules>>;
     /// Change who may use the server.
     fn set_rules(&self, rules: Rules) -> Result<()>;
+    /// Whether new releases are installed without asking.
+    fn auto_update(&self) -> Result<bool>;
+    /// Change that.
+    fn set_auto_update(&self, on: bool) -> Result<()>;
     /// The account with an address.
     fn account_by_email(&self, email: &str) -> Result<Option<AccountRow>>;
     /// The settings of an account.
@@ -393,6 +397,18 @@ pub struct Space {
 pub trait Meter: Send + Sync {
     /// What it uses, with the samples taken after `after`.
     fn read(&self, after: i64) -> Metrics;
+}
+
+/// Knows the releases of this program.
+pub trait Releases: Send + Sync {
+    /// What is known now, but for the admin's own setting.
+    fn known(&self) -> VersionInfo;
+    /// Ask which release is the newest. A failure is part of what is
+    /// known then.
+    fn check(&self);
+    /// Ask the updater, which may change this program, to install the
+    /// newest release. It answers by starting the server again.
+    fn install(&self) -> Result<()>;
 }
 
 /// Looks up DNS.

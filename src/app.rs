@@ -18,6 +18,7 @@ use crate::data::DataFolder;
 use crate::data::clicks::Clicks;
 use crate::data::dns::TxtClient;
 use crate::data::geo::Geo;
+use crate::data::releases::GitHub;
 use crate::data::routes::Routes;
 use crate::data::safety::{Blocklists, Sources};
 use crate::data::store::Db;
@@ -30,7 +31,7 @@ use crate::metrics::{Gauges, Sampler};
 use crate::service::{Short, ShortEndpoints};
 use crate::telemetry;
 use crate::usecase::ports::{Ask, Store};
-use crate::usecase::{Access, Core, load_sites, scan};
+use crate::usecase::{Access, Core, follow_releases, load_sites, scan};
 use crate::webhooks::Webhooks;
 
 /// The largest request: an import of 200 long addresses.
@@ -105,6 +106,12 @@ impl Shared {
             store,
             clicks,
             safety: safety.clone(),
+            releases: Arc::new(GitHub::new(
+                crate::VERSION,
+                config.releases.clone(),
+                config.update_request.clone(),
+                config.update_problem.clone(),
+            )),
             scanning: Mutex::default(),
             dns: Arc::new(TxtClient::new(config.dns)),
             routes: routes.clone(),
@@ -171,6 +178,16 @@ fn jobs(app: App, shared: &Arc<Shared>, logger: &Logger) -> App {
             log.error("first scan failed", &[("err", &e)]);
         }
     });
+    // Not at once: a server that fails and starts again every few seconds
+    // must not ask GitHub each time.
+    let (first, log) = (shared.clone(), logger.clone());
+    kinetio::spawn(async move {
+        kinetio::time::sleep(Duration::from_secs(60)).await;
+        let done = kinetio::spawn_blocking(move || follow_releases(&first.core));
+        if let Err(e) = done.await {
+            log.error("first look for a new release failed", &[("err", &e)]);
+        }
+    });
     let job = |name: &str, every: Duration, work: fn(&Shared) -> Result<()>| {
         let shared = shared.clone();
         Job::new(name, every, async move |_: Ctx| {
@@ -207,6 +224,9 @@ fn jobs(app: App, shared: &Arc<Shared>, logger: &Logger) -> App {
     }))
     .server(job("scan", Duration::from_secs(24 * 60 * 60), |s| {
         scan(&s.core, Ask::Patient)
+    }))
+    .server(job("releases", Duration::from_secs(24 * 60 * 60), |s| {
+        follow_releases(&s.core)
     }))
 }
 

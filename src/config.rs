@@ -15,6 +15,9 @@ use crate::usecase::Fixed;
 const PHISHING_LIST: &str =
     "https://raw.githubusercontent.com/phishdestroy/destroylist/main/list.txt";
 
+/// Where new releases are looked for.
+const RELEASES: &str = "https://api.github.com/repos/gsoultan/short";
+
 /// The configuration.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -40,6 +43,15 @@ pub struct Config {
     pub blocklist_urls: Vec<String>,
     /// A Google Safe Browsing key (`SAFE_BROWSING_KEY`).
     pub safe_browsing: Option<String>,
+    /// Where new releases are looked for (`UPDATE_URL`): GitHub's API for
+    /// a repository, or a copy of it.
+    pub releases: Option<String>,
+    /// What to create to have the updater started (`UPDATE_REQUEST`).
+    /// The packages set it.
+    pub update_request: Option<PathBuf>,
+    /// Where the updater says what went wrong (`UPDATE_PROBLEM`). The
+    /// packages set it.
+    pub update_problem: Option<PathBuf>,
     /// The DNS server to check domains with (`DNS_SERVER`); the system's
     /// by default.
     pub dns: Option<SocketAddr>,
@@ -80,6 +92,9 @@ impl Config {
             })
             .transpose()
         };
+
+        let web =
+            |u: &str| url::Url::parse(u).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
 
         let base = var("BASE_URL").unwrap_or_else(|| "http://localhost:8080".to_owned());
         let wants = || bad("BASE_URL", "an address without a path, like https://sho.rt");
@@ -131,15 +146,21 @@ impl Config {
                     .split(',')
                     .map(|u| {
                         let u = u.trim();
-                        let ok = url::Url::parse(u)
-                            .is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
-                        ok.then(|| u.to_owned()).ok_or_else(|| {
+                        web(u).then(|| u.to_owned()).ok_or_else(|| {
                             bad("BLOCKLIST_URL", "0, or web addresses with commas between")
                         })
                     })
                     .collect::<Result<_>>()?,
             },
             safe_browsing: var("SAFE_BROWSING_KEY"),
+            releases: match var("UPDATE_URL") {
+                None => Some(RELEASES.to_owned()),
+                Some(u) if u == "0" => None,
+                Some(u) if web(&u) => Some(u.trim_end_matches('/').to_owned()),
+                Some(_) => return Err(bad("UPDATE_URL", "0, or a web address")),
+            },
+            update_request: var("UPDATE_REQUEST").map(Into::into),
+            update_problem: var("UPDATE_PROBLEM").map(Into::into),
             dns: addr("DNS_SERVER", None)?,
             private_webhooks: flag("ALLOW_PRIVATE_WEBHOOKS")?.unwrap_or(false),
             otlp: var("OTEL_EXPORTER_OTLP_ENDPOINT"),
@@ -190,8 +211,11 @@ mod tests {
         assert_eq!(c.blocklist_urls, [PHISHING_LIST]);
         let c = read(&[("BLOCKLIST_URL", "0")]).unwrap();
         assert!(c.blocklist_urls.is_empty());
+        assert_eq!(c.releases.as_deref(), Some(RELEASES));
+        assert_eq!(read(&[("UPDATE_URL", "0")]).unwrap().releases, None);
         for (k, v) in [
             ("BLOCKLIST_URL", "list.txt"),
+            ("UPDATE_URL", "github"),
             ("BASE_URL", "sho.rt"),
             ("BASE_URL", "https://sho.rt/links"),
             ("LISTEN", "8080"),

@@ -139,6 +139,7 @@ impl Server {
             .env("WORKERS", "2")
             // The tests need nothing from the web.
             .env("BLOCKLIST_URL", "0")
+            .env("UPDATE_URL", "0")
             .envs(self.env.iter().map(|(k, v)| (k, v)));
         c
     }

@@ -27,6 +27,15 @@ nfpms:
     contents:
       - src: packaging/short.service
         dst: /usr/lib/systemd/system/short.service
+      # Runs as root, and installs a new release when the server asks.
+      - src: packaging/short-update.service
+        dst: /usr/lib/systemd/system/short-update.service
+      - src: packaging/short-update.path
+        dst: /usr/lib/systemd/system/short-update.path
+      # It starts with the server, on systems that update to this too.
+      - src: ../short-update.path
+        dst: /usr/lib/systemd/system/short.service.wants/short-update.path
+        type: symlink
       # It can hold a key, so only root reads it; systemd passes it on.
       - src: packaging/short.env
         dst: /etc/short/short.env

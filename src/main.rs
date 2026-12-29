@@ -8,8 +8,10 @@ use kinetio::signal::{Signal, block};
 use short::app::{self, Shared};
 use short::config::Config;
 use short::data::private_folder;
+use short::data::releases::why;
 use short::data::store::Db;
 use short::telemetry::Telemetry;
+use short::updater;
 
 const HELP: &str = "\
 short: a URL shortener
@@ -18,9 +20,14 @@ Usage:
   short                 run the server
   short backup FOLDER   copy the data to a new folder
   short admin EMAIL     let an account change the server's settings
+  short update          install the newest release, as root
+  short update --check  say whether there is a newer release
 
 `backup` copies the links, accounts and totals while the server runs. The
 click history is copied only while the server is stopped.
+
+`update` is for a server from the deb or rpm package. It installs a release
+only when GitHub's signature proves that short's own repository built it.
 
 The server is configured with environment variables; see the README.
 ";
@@ -121,6 +128,8 @@ fn main() -> ExitCode {
         [] => config().and_then(serve),
         ["backup", to] => config().and_then(|c| backup(&c, Path::new(to))),
         ["admin", email] => config().and_then(|c| admin(&c, email)),
+        ["update"] => config().and_then(|c| updater::run(&c)),
+        ["update", "--check"] => config().and_then(|c| updater::check(&c)),
         ["help" | "--help" | "-h"] => {
             print!("{HELP}");
             Ok(())
@@ -137,7 +146,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("short: {e}");
+            eprintln!("short: {}", why(&e));
             ExitCode::FAILURE
         }
     }

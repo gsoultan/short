@@ -7,6 +7,7 @@ import { useLook } from '../device';
 import { Icon, type IconName } from './icons';
 import { Logo } from './parts';
 import { useMay } from './role';
+import { UpdateBadge } from './UpdateBadge';
 
 const NAV: { to: string; name: string; icon: IconName }[] = [
   { to: '/app', name: 'Links', icon: 'links' },
@@ -74,6 +75,7 @@ export function Shell({ path }: { path: string }) {
             >
               <Icon name={n.icon} size={18} />
               {n.name}
+              {n.to === '/app/settings' && account?.isAdmin && <UpdateBadge />}
               {n.to === SAFETY && waiting > 0 && (
                 <span className="ml-auto rounded-full bg-badbg px-2 text-[13px] font-semibold text-bad" aria-label={`${waiting} reported`}>
                   {waiting}

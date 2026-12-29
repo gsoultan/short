@@ -6,6 +6,7 @@ pub mod dns;
 pub mod geo;
 pub mod guard;
 pub mod machine;
+pub mod releases;
 pub mod routes;
 pub mod safety;
 pub mod store;

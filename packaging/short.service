@@ -10,8 +10,11 @@ User=short
 Group=short
 ExecStart=/usr/bin/short
 Environment=DATA_DIR=/var/lib/short
+Environment=UPDATE_REQUEST=/run/short/update
+Environment=UPDATE_PROBLEM=/run/short-update/problem
 EnvironmentFile=-/etc/short/short.env
 StateDirectory=short
+RuntimeDirectory=short
 StateDirectoryMode=0750
 WorkingDirectory=/var/lib/short
 UMask=0027
