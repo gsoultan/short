@@ -119,6 +119,8 @@ test('the search in the header finds links and pages', async ({ app, call }) => 
   };
   const option = (name: string | RegExp) => search.getByRole('option', { name });
   await app.keyboard.press('Control+k');
+  // Before the newest links are there, none of them is there to go away.
+  await expect(option(/seek/)).not.toHaveCount(0);
   await type('other-one');
   await expect(option(/seek/)).toHaveCount(0);
   await expect(option(/other-one/)).toBeVisible();
