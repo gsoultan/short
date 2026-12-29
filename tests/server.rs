@@ -28,7 +28,7 @@ fn accounts() {
     let ann = cookie(&made);
     assert_eq!(
         made.json(),
-        json!({"email": "ann@example.com", "retentionDays": 365})
+        json!({"email": "ann@example.com", "retentionDays": 365, "role": "member"})
     );
 
     let twice = s.rpc(
@@ -362,7 +362,12 @@ fn a_new_server_waits_for_its_owner() {
     let ann = cookie(&made);
     assert_eq!(
         made.json(),
-        json!({"email": "admin@example.com", "retentionDays": 90, "isAdmin": true})
+        json!({
+            "email": "admin@example.com",
+            "retentionDays": 90,
+            "isAdmin": true,
+            "role": "administrator",
+        })
     );
 
     // It can be done once, and the choices hold after a restart.
@@ -1638,6 +1643,471 @@ fn the_admin_blocks_links_sites_and_accounts() {
     );
     let me = json!({"userId": "1", "suspend": true});
     assert_eq!(s.rpc(&admin, "SuspendAccount", me).status, 404, "no admin");
+}
+
+/// Add someone; returns them and their cookie.
+fn add(s: &Server, admin: &str, email: &str, role: &str) -> (Value, String) {
+    let made = s.ok(admin, "AddUser", json!({"email": email, "role": role}));
+    let first = json!({"email": email, "password": made["password"]});
+    let a = s.rpc("", "SignIn", first);
+    assert_eq!((a.status, &a.json()["role"]), (200, &json!(role)), "{a:?}");
+    (made["user"].clone(), cookie(&a))
+}
+
+fn codes(s: &Server, who: &str) -> Vec<String> {
+    let list = s.ok(who, "ListLinks", json!({}));
+    let all = list["links"].as_array().cloned().unwrap_or_default();
+    let code = |l: &Value| l["code"].as_str().unwrap().to_owned();
+    all.iter().map(code).collect()
+}
+
+#[test]
+fn a_team_shares_its_links() {
+    let s = Server::start(&[]);
+    let (admin, ann) = (admin(&s), s.sign_up("ann@example.com"));
+    let (_, op) = add(&s, &admin, "op@example.com", "operator");
+    let (_, viewer) = add(&s, &admin, "viewer@example.com", "viewer");
+    let theirs = s.shorten(&ann, "https://example.com/", "anns");
+    let team = s.shorten(&admin, "https://example.com/", "admins");
+    s.shorten(&op, "https://example.com/", "ops");
+    let id = &team["id"];
+    s.visit("/admins", &[("user-agent", LAPTOP)]);
+
+    // Everyone in the team sees the same links and clicks. Someone who
+    // signed up sees theirs, which the team does not.
+    for who in [&admin, &op, &viewer] {
+        assert_eq!(codes(&s, who), ["ops", "admins"]);
+        s.ok(who, "GetLink", json!({"id": id}));
+        s.ok(who, "GetQrCode", json!({"code": "admins"}));
+        eventually("the click is counted", || {
+            let o = s.ok(who, "GetOverview", json!({}));
+            int(&s.ok(who, "GetStats", json!({"id": id}))["clicks"]) == 1
+                && (int(&o["links"]), int(&o["clicks30d"])) == (2, 1)
+        });
+        let hers = json!({"id": theirs["id"]});
+        for method in ["GetLink", "GetStats", "UpdateLink", "DeleteLink"] {
+            let status = s.rpc(who, method, hers.clone()).status;
+            assert!(matches!(status, 403 | 404), "{method}: {status}");
+        }
+    }
+    assert_eq!(codes(&s, &ann), ["anns"]);
+    assert_eq!(s.rpc(&ann, "GetLink", json!({"id": id})).status, 404);
+    let by_clicks = s.ok(&viewer, "ListLinks", json!({"sort": "clicks", "limit": 1}));
+    assert_eq!(by_clicks["links"][0]["code"], "admins");
+    let rest = json!({"sort": "clicks", "limit": 1, "cursor": by_clicks["next"]});
+    assert_eq!(s.ok(&viewer, "ListLinks", rest)["links"][0]["code"], "ops");
+
+    // A viewer changes nothing.
+    let url = "https://example.com/new";
+    for (method, body) in [
+        ("ShortenLink", json!({"url": url})),
+        ("ImportLinks", json!({"links": [{"url": url}]})),
+        ("UpdateLink", json!({"id": id, "url": url})),
+        ("DeleteLink", json!({"id": id})),
+        ("RestoreLink", json!({"id": id})),
+    ] {
+        assert_eq!(s.rpc(&viewer, method, body).status, 403, "{method}");
+    }
+
+    // An operator changes and deletes what others made, and may use the
+    // name again.
+    s.ok(&op, "UpdateLink", json!({"id": id, "url": url}));
+    assert_eq!(s.visit("/admins", &[]).location(), url);
+    s.ok(&op, "DeleteLink", json!({"id": id}));
+    assert_eq!(s.visit("/admins", &[]).status, 404);
+    s.ok(&op, "RestoreLink", json!({"id": id}));
+    s.ok(&op, "DeleteLink", json!({"id": id}));
+    s.shorten(&op, "https://example.com/again", "admins");
+    let name = json!({"url": url, "alias": "anns"});
+    s.ok(&ann, "DeleteLink", json!({"id": theirs["id"]}));
+    assert_eq!(
+        s.rpc(&op, "ShortenLink", name).status,
+        409,
+        "not the team's"
+    );
+
+    // Neither manages the server.
+    for who in [&op, &viewer] {
+        for (method, body) in [
+            ("GetServer", json!({})),
+            ("GetSafety", json!({})),
+            ("ListUsers", json!({})),
+            (
+                "AddUser",
+                json!({"email": "x@example.com", "role": "viewer"}),
+            ),
+            ("UpdateUser", json!({"id": "1", "role": "viewer"})),
+            ("RemoveUser", json!({"id": "1"})),
+            ("RestoreUser", json!({"id": "1"})),
+            ("ResetPassword", json!({"id": "1"})),
+            ("AddDomain", json!({"host": "go.example.com"})),
+            ("CheckDomain", json!({"id": "2"})),
+            ("RemoveDomain", json!({"id": "2"})),
+            ("CreateWebhook", json!({"url": "https://example.com"})),
+            ("ListWebhooks", json!({})),
+            ("ListDeliveries", json!({})),
+        ] {
+            assert_eq!(s.rpc(who, method, body).status, 403, "{method}");
+        }
+    }
+}
+
+#[test]
+fn a_team_shares_its_domains_and_webhooks() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let dns = dns(&records).to_string();
+    let s = Server::start(&[("DNS_SERVER", &dns), ("ALLOW_PRIVATE_WEBHOOKS", "1")]);
+    let (first, ann) = (admin(&s), s.sign_up("ann@example.com"));
+    let (_, second) = add(&s, &first, "second@example.com", "administrator");
+    let (_, op) = add(&s, &first, "op@example.com", "operator");
+
+    let host = json!({"host": "go.example.com"});
+    let d = s.ok(&first, "AddDomain", host.clone());
+    let value = d["recordValue"].as_str().unwrap().to_owned();
+    records.lock().unwrap().push(value);
+    let id = json!({"id": d["id"]});
+    assert_eq!(s.ok(&second, "CheckDomain", id.clone())["verified"], true);
+    assert_eq!(s.rpc(&second, "AddDomain", host).status, 400, "there");
+    let link = json!({"url": "https://example.com/", "alias": "ours", "host": "go.example.com"});
+    assert_eq!(s.rpc(&ann, "ShortenLink", link.clone()).status, 400);
+    let l = s.ok(&op, "ShortenLink", link);
+    assert_eq!(l["shortUrl"], "http://go.example.com/ours");
+    assert_eq!(
+        s.ok(&op, "ListDomains", json!({}))["domains"][0]["id"],
+        d["id"]
+    );
+    assert!(
+        s.ok(&ann, "ListDomains", json!({}))
+            .get("domains")
+            .is_none()
+    );
+    s.ok(&op, "DeleteLink", json!({"id": l["id"]}));
+    s.ok(&second, "RemoveDomain", id);
+
+    // An administrator's webhook tells of an operator's link, once.
+    let ((url, got), (own, hers)) = (receiver(204), receiver(204));
+    s.ok(&first, "CreateWebhook", json!({"url": url}));
+    s.ok(&ann, "CreateWebhook", json!({"url": own}));
+    assert_eq!(
+        s.rpc(&second, "CreateWebhook", json!({"url": url})).status,
+        400
+    );
+    s.shorten(&op, "https://example.com", "hot");
+    for _ in 0..100 {
+        s.visit("/hot", &[("user-agent", LAPTOP)]);
+    }
+    let (_, body) = got.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(body.contains("link.milestone"), "{body}");
+    let sent = s.ok(&second, "ListDeliveries", json!({}));
+    assert_eq!(sent["deliveries"].as_array().unwrap().len(), 1);
+    assert!(hers.try_recv().is_err(), "a member's webhook is for theirs");
+    let hook = s.ok(&second, "ListWebhooks", json!({}))["webhooks"][0]["id"].clone();
+    s.ok(&second, "DeleteWebhook", json!({"id": hook}));
+}
+
+#[test]
+fn users_are_managed() {
+    let s = Server::start(&[]);
+    let admin = admin(&s);
+    let ann = s.sign_up("ann@example.com");
+    let anns = s.shorten(&ann, "https://example.com/", "anns");
+    for (body, wrong) in [
+        (json!({"email": "x", "role": "viewer"}), "email"),
+        (json!({"email": "x@example.com"}), "Choose"),
+        (json!({"email": "x@example.com", "role": "admin"}), "Choose"),
+    ] {
+        let a = s.rpc(&admin, "AddUser", body);
+        assert!(a.status == 400 && a.text.contains(wrong), "{a:?}");
+    }
+    let (bob, bobs) = add(&s, &admin, "Bob@example.com", "operator");
+    let id = &bob["id"];
+    let twice = json!({"email": "bob@EXAMPLE.com", "role": "viewer"});
+    assert_eq!(s.rpc(&admin, "AddUser", twice.clone()).status, 409);
+    s.shorten(&bobs, "https://example.com/", "bobs");
+
+    let users = |input: Value| {
+        let page = s.ok(&admin, "ListUsers", input);
+        let all = page["users"].as_array().cloned().unwrap_or_default();
+        let who = |u: &Value| u["email"].as_str().unwrap().to_owned();
+        let all: Vec<String> = all.iter().map(who).collect();
+        (all, page["next"].as_str().unwrap_or_default().to_owned())
+    };
+    let (all, next) = users(json!({}));
+    assert_eq!(
+        all,
+        ["admin@example.com", "Bob@example.com", "ann@example.com"]
+    );
+    assert_eq!(next, "");
+    assert_eq!(users(json!({"query": "BOB"})).0, ["Bob@example.com"]);
+    let (mut seen, mut cursor) = (Vec::new(), String::new());
+    loop {
+        let (page, next) = users(json!({"limit": 1, "cursor": cursor}));
+        seen.extend(page);
+        if next.is_empty() {
+            break;
+        }
+        cursor = next;
+    }
+    assert_eq!(seen, all);
+    assert_eq!(
+        s.rpc(&admin, "ListUsers", json!({"cursor": "x"})).status,
+        400
+    );
+
+    // A role holds at once, in the sessions there are.
+    let role =
+        |id: &Value, role: &str| s.rpc(&admin, "UpdateUser", json!({"id": id, "role": role}));
+    let now = role(id, "viewer").json();
+    assert_eq!((&now["role"], int(&now["links"])), (&json!("viewer"), 1));
+    let link = json!({"url": "https://example.com"});
+    assert_eq!(s.rpc(&bobs, "ShortenLink", link.clone()).status, 403);
+    assert_eq!(role(id, "operator").status, 200);
+    assert_eq!(s.rpc(&bobs, "ShortenLink", link).status, 200);
+    // A member who joins brings their links, and takes them along.
+    let find =
+        |who: &str| s.ok(&admin, "ListUsers", json!({"query": who}))["users"][0]["id"].clone();
+    let ann_id = find("ann@");
+    assert_eq!(role(&ann_id, "viewer").status, 200);
+    assert!(codes(&s, &bobs).contains(&"anns".to_owned()));
+    assert!(codes(&s, &ann).contains(&"bobs".to_owned()));
+    assert_eq!(role(&ann_id, "member").status, 200);
+    assert!(!codes(&s, &bobs).contains(&"anns".to_owned()));
+    assert_eq!(codes(&s, &ann), ["anns"]);
+
+    // A new password ends the sessions and the old password.
+    let new = s.ok(&admin, "ResetPassword", json!({"id": id}))["password"].clone();
+    assert_eq!(s.rpc(&bobs, "GetAccount", json!({})).status, 401);
+    let a = s.rpc(
+        "",
+        "SignIn",
+        json!({"email": "bob@example.com", "password": new}),
+    );
+    let bobs = cookie(&a);
+
+    // Removed: no way in, but the team keeps the links.
+    let key = s.ok(&bobs, "CreateApiKey", json!({"name": "x"}))["secret"].clone();
+    let key = key.as_str().unwrap();
+    s.ok(&admin, "RemoveUser", json!({"id": id}));
+    assert_eq!(s.rpc(&bobs, "GetAccount", json!({})).status, 401);
+    let sign_in = json!({"email": "bob@example.com", "password": new});
+    assert_eq!(s.rpc("", "SignIn", sign_in.clone()).status, 401);
+    assert_eq!(s.rest(key, "GET", "/api/v1/links", None).status, 401);
+    assert_eq!(s.visit("/bobs", &[]).status, 302);
+    assert!(codes(&s, &admin).contains(&"bobs".to_owned()));
+    assert_eq!(users(json!({"query": "bob"})).0.len(), 0);
+    let sign_up = json!({"email": "bob@example.com", "password": "correct horse"});
+    assert_eq!(s.rpc("", "SignUp", sign_up).status, 409);
+    for (method, body) in [
+        ("RemoveUser", json!({"id": id})),
+        ("ResetPassword", json!({"id": id})),
+        ("UpdateUser", json!({"id": id, "role": "administrator"})),
+    ] {
+        assert_eq!(s.rpc(&admin, method, body).status, 404, "{method}");
+    }
+    s.ok(&admin, "RestoreUser", json!({"id": id}));
+    assert_eq!(s.rpc("", "SignIn", sign_in.clone()).status, 200);
+    assert_eq!(s.rest(key, "GET", "/api/v1/links", None).status, 200);
+    assert_eq!(s.rpc(&admin, "RestoreUser", json!({"id": id})).status, 404);
+
+    // Added again, it is a fresh start: the old password and keys end.
+    s.ok(&admin, "RemoveUser", json!({"id": id}));
+    let back = s.ok(&admin, "AddUser", twice);
+    assert_eq!(
+        (&back["user"]["id"], &back["user"]["role"]),
+        (id, &json!("viewer"))
+    );
+    assert_eq!(s.rpc("", "SignIn", sign_in).status, 401);
+    assert_eq!(s.rest(key, "GET", "/api/v1/links", None).status, 401);
+
+    // A member's links are theirs, so they are suspended instead.
+    assert_eq!(
+        s.rpc(&admin, "RemoveUser", json!({"id": ann_id})).status,
+        409
+    );
+    let suspend = |on: bool| {
+        let who = json!({"userId": ann_id, "suspend": on});
+        s.ok(&admin, "SuspendAccount", who);
+    };
+    suspend(true);
+    assert_eq!(role(&ann_id, "viewer").status, 409);
+    let listed = s.ok(&admin, "ListUsers", json!({"query": "ann@"}));
+    assert_eq!(listed["users"][0]["suspended"], true);
+    suspend(false);
+    assert_eq!(s.ok("", "GetSite", json!({}))["allowSignUp"], true);
+    s.ok(&admin, "ReviewLink", json!({"id": anns["id"]}));
+}
+
+#[test]
+fn there_is_always_an_administrator() {
+    let s = Server::start(&[]);
+    let first = admin(&s);
+    let (user, second) = add(&s, &first, "second@example.com", "administrator");
+    let me = json!({"id": "1"});
+    for (method, body) in [
+        ("UpdateUser", json!({"id": "1", "role": "viewer"})),
+        ("RemoveUser", me.clone()),
+        ("ResetPassword", me.clone()),
+    ] {
+        assert_eq!(s.rpc(&first, method, body).status, 409, "{method}");
+    }
+    // Two who remove each other at once leave one.
+    let statuses = std::thread::scope(|t| {
+        let one = t.spawn(|| {
+            s.rpc(&first, "RemoveUser", json!({"id": user["id"]}))
+                .status
+        });
+        let two = t.spawn(|| s.rpc(&second, "RemoveUser", me).status);
+        [one.join().unwrap(), two.join().unwrap()]
+    });
+    let done = statuses.iter().filter(|s| **s == 200).count();
+    assert_eq!(done, 1, "{statuses:?}");
+    let left = [&first, &second]
+        .iter()
+        .filter(|who| s.rpc(who, "ListUsers", json!({})).status == 200)
+        .count();
+    assert_eq!(left, 1);
+}
+
+#[test]
+fn keys_do_what_they_are_for() {
+    let s = Server::start(&[]);
+    let first = admin(&s);
+    let (_, viewer) = add(&s, &first, "viewer@example.com", "viewer");
+    let make = |who: &str, permissions: Value| {
+        let body = json!({"name": "x", "permissions": permissions});
+        s.rpc(who, "CreateApiKey", body)
+    };
+    let key = |who: &str, permissions: Value| {
+        let made = make(who, permissions).json();
+        (
+            made["secret"].as_str().unwrap().to_owned(),
+            made["key"].clone(),
+        )
+    };
+    let (links, made) = key(&first, json!([]));
+    assert_eq!(made["permissions"], json!(["links"]));
+    let (users, made) = key(&first, json!(["metrics", "users"]));
+    assert_eq!(made["permissions"], json!(["users", "metrics"]));
+    assert_eq!(
+        s.ok(&first, "ListApiKeys", json!({}))["keys"][0]["permissions"],
+        json!(["users", "metrics"])
+    );
+    assert_eq!(make(&first, json!(["everything"])).status, 400);
+    assert_eq!(make(&viewer, json!(["users"])).status, 403);
+
+    // Each opens its own calls and no others.
+    assert_eq!(s.rest(&links, "GET", "/api/v1/users", None).status, 403);
+    assert_eq!(s.rest(&users, "GET", "/api/v1/links", None).status, 403);
+    // A viewer's key only reads.
+    let (reads, _) = key(&viewer, json!(["links"]));
+    let new = json!({"url": "https://example.com"});
+    assert_eq!(s.rest(&reads, "GET", "/api/v1/links", None).status, 200);
+    let a = s.rest(&reads, "POST", "/api/v1/links", Some(new.clone()));
+    assert_eq!(a.status, 403);
+
+    let rest = |method: &str, path: &str, body: Option<Value>| {
+        s.rest(&users, method, &format!("/api/v1/users{path}"), body)
+    };
+    let a = rest(
+        "POST",
+        "",
+        Some(json!({"email": "bob@example.com", "role": "operator"})),
+    );
+    assert_eq!(a.status, 201, "{a:?}");
+    let bob = a.json();
+    let path = format!("/{}", bob["user"]["id"]);
+    assert_eq!(
+        (
+            &bob["user"]["role"],
+            &bob["user"]["links"],
+            &bob["user"]["suspended"]
+        ),
+        (&json!("operator"), &json!(0), &json!(false))
+    );
+    let page = rest("GET", "?query=bob&limit=5", None).json();
+    assert_eq!(
+        (&page["users"][0], &page["next"]),
+        (&bob["user"], &json!(""))
+    );
+    let a = rest("PATCH", &path, Some(json!({"role": "viewer"})));
+    assert_eq!((a.status, &a.json()["role"]), (200, &json!("viewer")));
+    let a = rest("POST", &format!("{path}/password"), None);
+    assert_eq!(a.status, 201, "{a:?}");
+    assert_eq!(a.json()["password"].as_str().unwrap().len(), 16);
+    assert_eq!(rest("DELETE", &path, None).status, 200);
+    let a = rest("POST", &format!("{path}/restore"), None);
+    assert_eq!(a.status, 201, "{a:?}");
+
+    // None touches an administrator, so a leaked one cannot take over.
+    let boss = json!({"email": "boss@example.com", "role": "administrator"});
+    assert_eq!(rest("POST", "", Some(boss)).status, 403);
+    let up = json!({"role": "administrator"});
+    assert_eq!(rest("PATCH", &path, Some(up)).status, 403);
+    let (second, _) = add(&s, &first, "second@example.com", "administrator");
+    let second = format!("/{}", int(&second["id"]));
+    let down = json!({"role": "viewer"});
+    assert_eq!(rest("PATCH", &second, Some(down)).status, 403);
+    assert_eq!(rest("DELETE", &second, None).status, 403);
+    assert_eq!(
+        rest("POST", &format!("{second}/password"), None).status,
+        403
+    );
+
+    // One made by someone who is no longer an administrator opens nothing.
+    let (other, other_cookie) = add(&s, &first, "third@example.com", "administrator");
+    let (theirs, _) = key(&other_cookie, json!(["users"]));
+    assert_eq!(s.rest(&theirs, "GET", "/api/v1/users", None).status, 200);
+    let down = json!({"id": other["id"], "role": "operator"});
+    s.ok(&first, "UpdateUser", down);
+    assert_eq!(s.rest(&theirs, "GET", "/api/v1/users", None).status, 403);
+}
+
+#[test]
+fn accounts_from_before_roles_keep_what_they_had() {
+    let mut s = Server::fresh(&[]);
+    s.down();
+    let data = s.dir.path().join("data");
+    std::fs::remove_dir_all(&data).unwrap();
+    std::fs::create_dir(&data).unwrap();
+    let db = rusqlite::Connection::open(data.join("short.db")).unwrap();
+    for sql in [
+        include_str!("../migrations/001_init.sql"),
+        include_str!("../migrations/002_admin.sql"),
+        include_str!("../migrations/003_safety.sql"),
+        "PRAGMA user_version = 3;
+         INSERT INTO domains (id, host, token) VALUES (1, '', '');
+         INSERT INTO users (id, email, password_hash, created_at, is_admin) VALUES
+           (1, 'admin@example.com', '', 1, 1), (2, 'ann@example.com', '', 1, 0), (3, 'bob@example.com', '', 1, 0);
+         INSERT INTO links (domain_id, code, target_url, user_id, created_at) VALUES
+           (1, 'admins', 'https://example.com/', 1, 1), (1, 'anns', 'https://example.com/', 2, 1);",
+    ] {
+        db.execute_batch(sql).unwrap();
+    }
+    for (user, secret) in [(1, "sk_admin"), (2, "sk_ann"), (3, "sk_bob")] {
+        let hash = short::usecase::sha256(secret);
+        let sql = "INSERT INTO api_keys (user_id, name, prefix, key_hash, created_at) VALUES (?1, 'old', 'sk_', ?2, 1)";
+        db.execute(sql, rusqlite::params![user, hash]).unwrap();
+    }
+    drop(db);
+    s.up();
+
+    let sees = |key: &str| {
+        let list = s.rest(key, "GET", "/api/v1/links", None).json();
+        let codes = list["links"].as_array().unwrap().iter();
+        codes
+            .map(|l| l["code"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sees("sk_admin"), ["admins"]);
+    assert_eq!(sees("sk_ann"), ["anns"]);
+    assert_eq!(sees("sk_bob"), Vec::<String>::new());
+    let new = json!({"url": "https://example.com"});
+    assert_eq!(
+        s.rest("sk_ann", "POST", "/api/v1/links", Some(new)).status,
+        201
+    );
+    // Not even an administrator's old key may do more than it could.
+    assert_eq!(s.rest("sk_admin", "GET", "/api/v1/users", None).status, 403);
 }
 
 /// A Safe Browsing that takes calls and never answers.

@@ -19,6 +19,12 @@ service ShortService {
   rpc ReviewLink(.short.ReviewLink) returns (.short.Done);
   rpc SuspendAccount(.short.SuspendAccount) returns (.short.Done);
   rpc SetSite(.short.SetSite) returns (.short.Done);
+  rpc ListUsers(.short.ListUsers) returns (.short.UserPage);
+  rpc AddUser(.short.AddUser) returns (.short.AddedUser);
+  rpc UpdateUser(.short.UpdateUser) returns (.short.UserInfo);
+  rpc RemoveUser(.short.RemoveUser) returns (.short.Done);
+  rpc RestoreUser(.short.RestoreUser) returns (.short.Done);
+  rpc ResetPassword(.short.ResetPassword) returns (.short.NewPassword);
   rpc SignUp(.short.SignUp) returns (.short.Account);
   rpc SignIn(.short.SignIn) returns (.short.Account);
   rpc SignOut(.short.SignOut) returns (.short.Done);
@@ -57,10 +63,21 @@ message Account {
   int32 retention_days = 2;
   bool is_admin = 3;
   int64 waiting_reports = 4;
+  string role = 5;
 }
 
 message AddDomain {
   string host = 1;
+}
+
+message AddUser {
+  string email = 1;
+  string role = 2;
+}
+
+message AddedUser {
+  optional UserInfo user = 1;
+  string password = 2;
 }
 
 message ApiKey {
@@ -69,6 +86,7 @@ message ApiKey {
   string prefix = 3;
   int64 last_used_at = 4;
   int64 created_at = 5;
+  repeated string permissions = 6;
 }
 
 message ApiKeys {
@@ -101,6 +119,7 @@ message Checker {
 
 message CreateApiKey {
   string name = 1;
+  repeated string permissions = 2;
 }
 
 message CreateWebhook {
@@ -263,7 +282,17 @@ message ListLinks {
   int32 limit = 5;
 }
 
+message ListUsers {
+  string query = 1;
+  string cursor = 2;
+  int32 limit = 3;
+}
+
 message ListWebhooks {
+}
+
+message NewPassword {
+  string password = 1;
 }
 
 message Overview {
@@ -281,11 +310,23 @@ message RemoveDomain {
   int64 id = 1;
 }
 
+message RemoveUser {
+  int64 id = 1;
+}
+
+message ResetPassword {
+  int64 id = 1;
+}
+
 message RestoreApiKey {
   int64 id = 1;
 }
 
 message RestoreLink {
+  int64 id = 1;
+}
+
+message RestoreUser {
   int64 id = 1;
 }
 
@@ -439,6 +480,25 @@ message UpdateServer {
 
 message UpdateSettings {
   int32 retention_days = 1;
+}
+
+message UpdateUser {
+  int64 id = 1;
+  string role = 2;
+}
+
+message UserInfo {
+  int64 id = 1;
+  string email = 2;
+  string role = 3;
+  int64 links = 4;
+  int64 created_at = 5;
+  bool suspended = 6;
+}
+
+message UserPage {
+  repeated UserInfo users = 1;
+  string next = 2;
 }
 
 message VersionInfo {

@@ -17,7 +17,7 @@ fn info(core: &Core) -> Result<VersionInfo> {
 /// # Errors
 /// When the caller is no admin, or the database fails.
 pub fn get_version(core: &Core, user: &User) -> Result<VersionInfo> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     info(core)
 }
 
@@ -26,7 +26,7 @@ pub fn get_version(core: &Core, user: &User) -> Result<VersionInfo> {
 /// # Errors
 /// When the caller is no admin, or the database fails.
 pub fn check_version(core: &Core, user: &User) -> Result<VersionInfo> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     core.releases.check();
     info(core)
 }
@@ -37,7 +37,7 @@ pub fn check_version(core: &Core, user: &User) -> Result<VersionInfo> {
 /// When the caller is no admin, there is no newer version, or this server
 /// cannot install one.
 pub fn install_version(core: &Core, user: &User) -> Result<VersionInfo> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     let known = core.releases.known();
     let refuse = |m: &str| Err(Error::new(Code::CONFLICT, m));
     if !known.can_install {
@@ -58,7 +58,7 @@ pub fn install_version(core: &Core, user: &User) -> Result<VersionInfo> {
 /// # Errors
 /// When the caller is no admin, or the database fails.
 pub fn set_auto_update(core: &Core, user: &User, on: bool) -> Result<VersionInfo> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     core.store.set_auto_update(on)?;
     install_if_wanted(core)?;
     info(core)

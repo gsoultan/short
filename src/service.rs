@@ -10,15 +10,16 @@ use kakarot::{Code, Ctx, Error, Result, auth};
 use kinetio::sync::Semaphore;
 
 use crate::domain::{
-    Account, AddDomain, ApiKeys, ChangePassword, CheckDomain, CheckSetup, CheckVersion,
-    CreateApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink, DeleteWebhook,
-    Deliveries, Domain, Domains, Done, FindLink, FinishSetup, GetAccount, GetLink, GetOverview,
-    GetQrCode, GetSafety, GetServer, GetSite, GetStats, GetVersion, ImportLinks, Imported,
-    InstallVersion, Link, LinkPage, ListApiKeys, ListDeliveries, ListDomains, ListLinks,
-    ListWebhooks, Overview, QrCode, RemoveDomain, RestoreApiKey, RestoreLink, RestoreWebhook,
-    RetryDelivery, ReviewLink, ReviewedLink, RevokeApiKey, SafetyInfo, ServerInfo, SetAutoUpdate,
-    SetSite, ShortenLink, SignIn, SignOut, SignUp, SiteInfo, Stats, SuspendAccount, TestWebhook,
-    UpdateLink, UpdateServer, UpdateSettings, User, VersionInfo, Webhooks,
+    Account, AddDomain, AddUser, AddedUser, ApiKeys, ChangePassword, CheckDomain, CheckSetup,
+    CheckVersion, CreateApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink,
+    DeleteWebhook, Deliveries, Domain, Domains, Done, FindLink, FinishSetup, GetAccount, GetLink,
+    GetOverview, GetQrCode, GetSafety, GetServer, GetSite, GetStats, GetVersion, ImportLinks,
+    Imported, InstallVersion, Link, LinkPage, ListApiKeys, ListDeliveries, ListDomains, ListLinks,
+    ListUsers, ListWebhooks, NewPassword, Overview, Permission, QrCode, RemoveDomain, RemoveUser,
+    ResetPassword, RestoreApiKey, RestoreLink, RestoreUser, RestoreWebhook, RetryDelivery,
+    ReviewLink, ReviewedLink, RevokeApiKey, SafetyInfo, ServerInfo, SetAutoUpdate, SetSite,
+    ShortenLink, SignIn, SignOut, SignUp, SiteInfo, Stats, SuspendAccount, TestWebhook, UpdateLink,
+    UpdateServer, UpdateSettings, UpdateUser, User, UserInfo, UserPage, VersionInfo, Webhooks,
 };
 use crate::limits::Limits;
 use crate::usecase::ports::Ask;
@@ -73,6 +74,31 @@ pub trait ShortService {
     /// Block or allow links to a site.
     #[grpc]
     async fn set_site(&self, ctx: Ctx, input: SetSite) -> Result<Done>;
+
+    /// List the server's users, administrators first.
+    #[http("GET /api/v1/users")]
+    #[grpc]
+    async fn list_users(&self, ctx: Ctx, input: ListUsers) -> Result<UserPage>;
+    /// Add someone, with a password that is shown once.
+    #[http("POST /api/v1/users")]
+    #[grpc]
+    async fn add_user(&self, ctx: Ctx, input: AddUser) -> Result<AddedUser>;
+    /// Change someone's role.
+    #[http("PATCH /api/v1/users/{id}")]
+    #[grpc]
+    async fn update_user(&self, ctx: Ctx, input: UpdateUser) -> Result<UserInfo>;
+    /// Remove someone. The team keeps their links.
+    #[http("DELETE /api/v1/users/{id}")]
+    #[grpc]
+    async fn remove_user(&self, ctx: Ctx, input: RemoveUser) -> Result<Done>;
+    /// Bring back someone removed less than a day ago.
+    #[http("POST /api/v1/users/{id}/restore")]
+    #[grpc]
+    async fn restore_user(&self, ctx: Ctx, input: RestoreUser) -> Result<Done>;
+    /// Give someone a new password, shown once, and sign them out.
+    #[http("POST /api/v1/users/{id}/password")]
+    #[grpc]
+    async fn reset_password(&self, ctx: Ctx, input: ResetPassword) -> Result<NewPassword>;
 
     /// Create an account and sign in.
     #[grpc]
@@ -199,8 +225,6 @@ pub struct Call {
     pub token: Option<String>,
     /// Whether it came through the REST API, which always needs a key.
     pub is_rest: bool,
-    /// Whether the caller is known by an API key, not a session.
-    pub by_key: bool,
     /// What to do with the session cookie in the answer.
     pub session: RefCell<Option<Session>>,
 }
@@ -210,7 +234,8 @@ fn call(ctx: &Ctx) -> Result<&Call> {
         .ok_or_else(|| Error::internal_msg("the call has no Call"))
 }
 
-fn user(ctx: &Ctx) -> Result<User> {
+/// The caller, whatever a key they use is for.
+fn anyone(ctx: &Ctx) -> Result<User> {
     let user = auth::from::<User>(ctx).cloned();
     user.ok_or_else(|| {
         let m = match call(ctx) {
@@ -221,14 +246,34 @@ fn user(ctx: &Ctx) -> Result<User> {
     })
 }
 
-/// The caller, who must have signed in: a key is for links, so that a
+/// The caller, who must have signed in or use a key that is for this.
+/// What the account may do is for the usecase to check.
+fn allowed(ctx: &Ctx, permission: Permission) -> Result<User> {
+    let user = anyone(ctx)?;
+    if user.key.as_ref().is_none_or(|k| k.contains(&permission)) {
+        return Ok(user);
+    }
+    let m = format!(
+        "This API key isn\u{2019}t for {}. Make one that is in the app.",
+        permission.name()
+    );
+    Err(Error::new(Code::FORBIDDEN, m))
+}
+
+/// The caller, for something with links.
+fn user(ctx: &Ctx) -> Result<User> {
+    allowed(ctx, Permission::Links)
+}
+
+/// The caller, who must have signed in: what no key is for, so that a
 /// leaked one cannot take the account over or outlive its removal.
 fn person(ctx: &Ctx) -> Result<User> {
-    if call(ctx)?.by_key {
+    let user = anyone(ctx)?;
+    if user.key.is_some() {
         let m = "An API key can\u{2019}t do that. Do it in the app.";
         return Err(Error::new(Code::FORBIDDEN, m));
     }
-    user(ctx)
+    Ok(user)
 }
 
 /// The service: the usecases, each on a blocking thread.
@@ -281,6 +326,13 @@ impl Short {
     /// The person changing their account, which counts towards a limit.
     fn changer(&self, ctx: &Ctx) -> Result<User> {
         let user = person(ctx)?;
+        self.limits.change(user.id)?;
+        Ok(user)
+    }
+
+    /// The same for a person or key changing the server's users.
+    fn user_changer(&self, ctx: &Ctx) -> Result<User> {
+        let user = allowed(ctx, Permission::Users)?;
         self.limits.change(user.id)?;
         Ok(user)
     }
@@ -403,6 +455,48 @@ impl ShortService for Short {
         Ok(Done {})
     }
 
+    async fn list_users(&self, ctx: Ctx, input: ListUsers) -> Result<UserPage> {
+        let user = allowed(&ctx, Permission::Users)?;
+        self.run(move |c| usecase::list_users(c, &user, &input))
+            .await
+    }
+
+    async fn add_user(&self, ctx: Ctx, input: AddUser) -> Result<AddedUser> {
+        let user = self.user_changer(&ctx)?;
+        self.run_hashing(move |c| usecase::add_user(c, &user, &input))
+            .await
+    }
+
+    async fn update_user(&self, ctx: Ctx, input: UpdateUser) -> Result<UserInfo> {
+        let user = self.user_changer(&ctx)?;
+        self.run(move |c| usecase::update_user(c, &user, &input))
+            .await
+    }
+
+    async fn remove_user(&self, ctx: Ctx, input: RemoveUser) -> Result<Done> {
+        let user = self.user_changer(&ctx)?;
+        self.run(move |c| usecase::remove_user(c, &user, input.id))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn restore_user(&self, ctx: Ctx, input: RestoreUser) -> Result<Done> {
+        let user = self.user_changer(&ctx)?;
+        self.run(move |c| usecase::restore_user(c, &user, input.id))
+            .await?;
+        Ok(Done {})
+    }
+
+    async fn reset_password(&self, ctx: Ctx, input: ResetPassword) -> Result<NewPassword> {
+        let user = self.user_changer(&ctx)?;
+        let (email, made) = self
+            .run_hashing(move |c| usecase::reset_password(c, &user, input.id))
+            .await?;
+        // Wrong guesses at the old one do not keep them out.
+        self.limits.guessed_right(&email);
+        Ok(made)
+    }
+
     async fn sign_up(&self, ctx: Ctx, input: SignUp) -> Result<Account> {
         if !self.core.access.rules().sign_up {
             let m = "This server isn\u{2019}t taking new accounts.";
@@ -443,7 +537,7 @@ impl ShortService for Short {
     }
 
     async fn get_account(&self, ctx: Ctx, _: GetAccount) -> Result<Account> {
-        let user = user(&ctx)?;
+        let user = anyone(&ctx)?;
         self.run(move |c| usecase::get_account(c, &user)).await
     }
 

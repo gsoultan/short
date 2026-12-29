@@ -6,9 +6,16 @@ import type { Domain } from '../gen/short_pb';
 import { plural, relative } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { Await, Heading, Page, Pill } from '../ui/parts';
+import { For } from '../ui/role';
 import { copy, tell } from '../ui/tell';
 
-export function Domains() {
+export const Domains = () => (
+  <For may="connect">
+    <DomainsPage />
+  </For>
+);
+
+function DomainsPage() {
   const site = useQuery(methods.getSite, {}, { staleTime: Number.POSITIVE_INFINITY });
   const domains = useQuery(methods.listDomains);
   const main = site.data?.host ?? '…';
