@@ -51,14 +51,14 @@ nfpms:
       deb:
         dependencies: ["libc6 (>= 2.28)", init-system-helpers, passwd]
         scripts:
-          preinstall: packaging/user.sh
+          preinstall: packaging/before.sh
           postinstall: packaging/deb/postinst
           preremove: packaging/deb/prerm
           postremove: packaging/deb/postrm
       rpm:
-        dependencies: ["glibc >= 2.28", shadow-utils, systemd]
+        dependencies: ["glibc >= 2.28", shadow-utils, systemd, util-linux, findutils]
         scripts:
-          preinstall: packaging/user.sh
+          preinstall: packaging/before.sh
           postinstall: packaging/rpm/post
           preremove: packaging/rpm/preun
           postremove: packaging/rpm/postun

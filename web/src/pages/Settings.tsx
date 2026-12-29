@@ -73,7 +73,7 @@ function ChangePassword({ email, close }: { email?: string; close: () => void })
 const UPDATES = 'https://github.com/gsoultan/short#updates';
 
 function AboutVersion({ of: v }: { of: VersionInfo }) {
-  if (v.installing) return `Updating to ${v.newest}. The server restarts when it’s ready.`;
+  if (v.installing) return `Backing up and updating to ${v.newest}. The server restarts when it’s ready.`;
   return (
     <>
       {v.isNewer ? (
@@ -139,7 +139,7 @@ function Version() {
             name="Update automatically"
             about={
               v.canInstall
-                ? 'Looks for a new version every day and installs it. Links don’t open for a few seconds while the server restarts.'
+                ? 'Looks for a new version every day, backs up the database and installs it. Links don’t open for a few seconds while the server restarts.'
                 : 'Works on a server installed from the deb or rpm package.'
             }
           >
