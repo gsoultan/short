@@ -2,12 +2,13 @@ import { Button, Card, PasswordInput, SegmentedControl, Select, Switch } from '@
 import { useQuery } from '@connectrpc/connect-query';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link as To } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, keepOffline, methods, refresh, useAction } from '../api';
 import { type Look, useDevice, useLook } from '../device';
 import { text, useFields } from '../form';
+import type { VersionInfo } from '../gen/short_pb';
 import { newPasswordProblem } from '../lib/check';
-import { KEEP, plural, size } from '../lib/format';
+import { KEEP, plural, relative, size } from '../lib/format';
 import { useLeave, useWaiting } from '../queue';
 import { Await, Heading, Page } from '../ui/parts';
 import { useMay } from '../ui/role';
@@ -69,6 +70,98 @@ function ChangePassword({ email, close }: { email?: string; close: () => void })
   );
 }
 
+const UPDATES = 'https://github.com/gsoultan/short#updates';
+
+function AboutVersion({ of: v }: { of: VersionInfo }) {
+  if (v.installing) return `Updating to ${v.newest}. The server restarts when it’s ready.`;
+  return (
+    <>
+      {v.isNewer ? (
+        <>
+          {v.newest} is out. This server has {v.version}.{' '}
+          {v.notesUrl && (
+            <a href={v.notesUrl} target="_blank" rel="noreferrer" className="font-semibold text-ink underline">
+              What’s new
+            </a>
+          )}
+        </>
+      ) : v.version === 'dev' ? (
+        `Built from source.${v.newest && ` The newest release is ${v.newest}.`}`
+      ) : (
+        `${v.version}${v.newest && ', the newest version'}.`
+      )}
+      {!v.checks && ' UPDATE_URL is 0 on the server, so it doesn’t look for updates.'}
+      {!v.isNewer && v.checkedAt > 0n && ` Checked ${relative(v.checkedAt)}.`}
+      {v.checkFailed && <span className="block text-bad">GitHub couldn’t be reached the last time.</span>}
+      {v.problem && <span className="block text-bad [overflow-wrap:anywhere]">The update didn’t work: {v.problem}</span>}
+    </>
+  );
+}
+
+/** Which version runs, and how to get the next one. */
+function Version() {
+  const version = useQuery(methods.getVersion, {}, { refetchInterval: (q) => (q.state.data?.installing ? 2000 : false) });
+  const act = useAction(async (run: () => Promise<unknown>) => {
+    await run();
+    await refresh(methods.getVersion);
+  });
+  const awaited = useRef('');
+  const v = version.data;
+  useEffect(() => {
+    if (v?.installing) awaited.current = v.newest;
+    else if (v && awaited.current) {
+      if (v.version === awaited.current) tell(`Updated to ${v.version}`);
+      awaited.current = '';
+    }
+  }, [v]);
+  return (
+    <Await query={version}>
+      {(v) => (
+        <>
+          <Row name="Version" about={<AboutVersion of={v} />}>
+            {v.isNewer && v.canInstall ? (
+              <Button loading={v.installing || act.isPending} onClick={() => act.mutate(() => api.installVersion({}))}>
+                Update now
+              </Button>
+            ) : v.isNewer ? (
+              <Button component="a" href={UPDATES} target="_blank" rel="noreferrer" variant="default">
+                How to update
+              </Button>
+            ) : (
+              v.checks && (
+                <Button variant="default" loading={act.isPending} onClick={() => act.mutate(() => api.checkVersion({}))}>
+                  Check for updates
+                </Button>
+              )
+            )}
+          </Row>
+          <Row
+            name="Update automatically"
+            about={
+              v.canInstall
+                ? 'Looks for a new version every day and installs it. Links don’t open for a few seconds while the server restarts.'
+                : 'Works on a server installed from the deb or rpm package.'
+            }
+          >
+            <Switch
+              aria-label="Update automatically"
+              checked={v.autoUpdate}
+              disabled={!v.canInstall || act.isPending}
+              onChange={(e) => {
+                const on = e.currentTarget.checked;
+                act.mutate(async () => {
+                  await api.setAutoUpdate({ on });
+                  tell('Saved');
+                });
+              }}
+            />
+          </Row>
+        </>
+      )}
+    </Await>
+  );
+}
+
 /** What only the server's admin sees. */
 function Server({ waiting }: { waiting: bigint }) {
   const server = useQuery(methods.getServer);
@@ -79,6 +172,7 @@ function Server({ waiting }: { waiting: bigint }) {
   });
   return (
     <Section title="This server">
+      <Version />
       <Await query={server}>
         {(s) => (
           <>

@@ -2,6 +2,7 @@ import { ActionIcon, AppShell, Tooltip } from '@mantine/core';
 import { useQuery } from '@connectrpc/connect-query';
 import { useNetwork } from '@mantine/hooks';
 import { Link, Outlet } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 import { methods } from '../api';
 import { useDevice, useLook } from '../device';
 import { Icon } from './icons';
@@ -10,6 +11,7 @@ import { groupsFor, isAt, isLinks, type Place, SETTINGS } from './places';
 import { Profile } from './Profile';
 import { useMay } from './role';
 import { Search } from './Search';
+import { useUpdate } from './update';
 
 const LookButton = () => {
   const [look, flip] = useLook();
@@ -24,7 +26,17 @@ const LookButton = () => {
 const line =
   'relative flex min-h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[15px] font-medium text-mut transition-colors hover:bg-soft hover:text-ink';
 
-function Item({ place: p, path, narrow, reported = 0 }: { place: Place; path: string; narrow: boolean; reported?: number }) {
+/** Something waiting on a page: a word or a number, and only a dot when the menu is narrow. */
+const Flag = ({ narrow, bad, children }: { narrow: boolean; bad?: boolean; children: ReactNode }) =>
+  narrow ? (
+    <span className={`absolute top-1.5 right-1.5 size-2.5 rounded-full ${bad ? 'bg-bad' : 'bg-pri'}`}>
+      <span className="sr-only">{children}</span>
+    </span>
+  ) : (
+    <span className={`ml-auto rounded-full px-2 text-[13px] font-semibold ${bad ? 'bg-badbg text-bad' : 'bg-tint text-tintink'}`}>{children}</span>
+  );
+
+function Item({ place: p, path, narrow, flag }: { place: Place; path: string; narrow: boolean; flag?: ReactNode }) {
   return (
     <Tooltip label={p.name} position="right" disabled={!narrow}>
       <Link
@@ -35,18 +47,7 @@ function Item({ place: p, path, narrow, reported = 0 }: { place: Place; path: st
       >
         <Icon name={p.icon} />
         <span className={narrow ? 'sr-only' : 'truncate'}>{p.name}</span>
-        {reported > 0 && (
-          <span
-            className={
-              narrow
-                ? 'absolute top-1.5 right-1.5 size-2.5 rounded-full bg-bad'
-                : 'ml-auto rounded-full bg-badbg px-2 text-[13px] font-semibold text-bad'
-            }
-          >
-            <span className={narrow ? 'sr-only' : undefined}>{reported}</span>
-            <span className="sr-only"> reported</span>
-          </span>
-        )}
+        {flag}
       </Link>
     </Tooltip>
   );
@@ -60,6 +61,7 @@ export function Shell({ path }: { path: string }) {
   const reported = Number(account?.waitingReports ?? 0);
   const may = useMay();
   const groups = groupsFor(may);
+  const update = useUpdate(may.administer);
   // There is no room for the server's pages here; the profile menu has them.
   const tabs = [...groups.flatMap((g) => g.places).filter((p) => p.may !== 'administer'), SETTINGS];
   return (
@@ -96,12 +98,26 @@ export function Shell({ path }: { path: string }) {
                   </div>
                 ))}
               {g.places.map((p) => (
-                <Item key={p.to} place={p} path={path} narrow={narrow} reported={p.to === '/app/safety' ? reported : 0} />
+                <Item
+                  key={p.to}
+                  place={p}
+                  path={path}
+                  narrow={narrow}
+                  flag={
+                    p.to === '/app/safety' &&
+                    reported > 0 && (
+                      <Flag narrow={narrow} bad>
+                        {reported}
+                        <span className="sr-only"> reported</span>
+                      </Flag>
+                    )
+                  }
+                />
               ))}
             </div>
           ))}
           <div className="mt-auto pt-4">
-            <Item place={SETTINGS} path={path} narrow={narrow} />
+            <Item place={SETTINGS} path={path} narrow={narrow} flag={update && <Flag narrow={narrow}>Update</Flag>} />
           </div>
         </nav>
         <div className="flex-none border-t border-line px-3 py-2">

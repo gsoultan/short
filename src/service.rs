@@ -11,15 +11,15 @@ use kinetio::sync::Semaphore;
 
 use crate::domain::{
     Account, AddDomain, AddUser, AddedUser, ApiKeys, ChangePassword, CheckDomain, CheckSetup,
-    CreateApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink, DeleteWebhook,
-    Deliveries, Domain, Domains, Done, FindLink, FinishSetup, GetAccount, GetLink, GetOverview,
-    GetQrCode, GetSafety, GetServer, GetSite, GetStats, ImportLinks, Imported, Link, LinkPage,
-    ListApiKeys, ListDeliveries, ListDomains, ListLinks, ListUsers, ListWebhooks, NewPassword,
-    Overview, Permission, QrCode, RemoveDomain, RemoveUser, ResetPassword, RestoreApiKey,
-    RestoreLink, RestoreUser, RestoreWebhook, RetryDelivery, ReviewLink, ReviewedLink,
-    RevokeApiKey, SafetyInfo, ServerInfo, SetSite, ShortenLink, SignIn, SignOut, SignUp, SiteInfo,
-    Stats, SuspendAccount, TestWebhook, UpdateLink, UpdateServer, UpdateSettings, UpdateUser, User,
-    UserInfo, UserPage, Webhooks,
+    CheckVersion, CreateApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink,
+    DeleteWebhook, Deliveries, Domain, Domains, Done, FindLink, FinishSetup, GetAccount, GetLink,
+    GetOverview, GetQrCode, GetSafety, GetServer, GetSite, GetStats, GetVersion, ImportLinks,
+    Imported, InstallVersion, Link, LinkPage, ListApiKeys, ListDeliveries, ListDomains, ListLinks,
+    ListUsers, ListWebhooks, NewPassword, Overview, Permission, QrCode, RemoveDomain, RemoveUser,
+    ResetPassword, RestoreApiKey, RestoreLink, RestoreUser, RestoreWebhook, RetryDelivery,
+    ReviewLink, ReviewedLink, RevokeApiKey, SafetyInfo, ServerInfo, SetAutoUpdate, SetSite,
+    ShortenLink, SignIn, SignOut, SignUp, SiteInfo, Stats, SuspendAccount, TestWebhook, UpdateLink,
+    UpdateServer, UpdateSettings, UpdateUser, User, UserInfo, UserPage, VersionInfo, Webhooks,
 };
 use crate::limits::Limits;
 use crate::usecase::ports::Ask;
@@ -45,6 +45,19 @@ pub trait ShortService {
     /// Change who may use the server.
     #[grpc]
     async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo>;
+
+    /// Read which version runs, and whether there is a newer one.
+    #[grpc]
+    async fn get_version(&self, ctx: Ctx, input: GetVersion) -> Result<VersionInfo>;
+    /// Look for a newer version now.
+    #[grpc]
+    async fn check_version(&self, ctx: Ctx, input: CheckVersion) -> Result<VersionInfo>;
+    /// Install the newest version and start the server again.
+    #[grpc]
+    async fn install_version(&self, ctx: Ctx, input: InstallVersion) -> Result<VersionInfo>;
+    /// Choose whether new versions are installed without asking.
+    #[grpc]
+    async fn set_auto_update(&self, ctx: Ctx, input: SetAutoUpdate) -> Result<VersionInfo>;
 
     /// Read what keeps the server's links safe.
     #[grpc]
@@ -370,6 +383,28 @@ impl ShortService for Short {
     async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo> {
         let user = self.changer(&ctx)?;
         self.run(move |c| usecase::update_server(c, &user, &input))
+            .await
+    }
+
+    async fn get_version(&self, ctx: Ctx, _: GetVersion) -> Result<VersionInfo> {
+        let user = person(&ctx)?;
+        self.run(move |c| usecase::get_version(c, &user)).await
+    }
+
+    async fn check_version(&self, ctx: Ctx, _: CheckVersion) -> Result<VersionInfo> {
+        let user = person(&ctx)?;
+        self.limits.outside(user.id)?;
+        self.run(move |c| usecase::check_version(c, &user)).await
+    }
+
+    async fn install_version(&self, ctx: Ctx, _: InstallVersion) -> Result<VersionInfo> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::install_version(c, &user)).await
+    }
+
+    async fn set_auto_update(&self, ctx: Ctx, input: SetAutoUpdate) -> Result<VersionInfo> {
+        let user = self.changer(&ctx)?;
+        self.run(move |c| usecase::set_auto_update(c, &user, input.on))
             .await
     }
 

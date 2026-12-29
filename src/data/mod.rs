@@ -5,6 +5,7 @@ pub mod clicks;
 pub mod dns;
 pub mod geo;
 pub mod guard;
+pub mod releases;
 pub mod routes;
 pub mod safety;
 pub mod store;

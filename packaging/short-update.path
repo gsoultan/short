@@ -1,0 +1,7 @@
+[Unit]
+Description=Update short when it asks for it
+Documentation=https://github.com/gsoultan/short#updates
+
+[Path]
+# In a folder of the server's own. The updater takes nothing from the file.
+PathExists=/run/short/update

@@ -10,6 +10,10 @@ service ShortService {
   rpc FinishSetup(.short.FinishSetup) returns (.short.Account);
   rpc GetServer(.short.GetServer) returns (.short.ServerInfo);
   rpc UpdateServer(.short.UpdateServer) returns (.short.ServerInfo);
+  rpc GetVersion(.short.GetVersion) returns (.short.VersionInfo);
+  rpc CheckVersion(.short.CheckVersion) returns (.short.VersionInfo);
+  rpc InstallVersion(.short.InstallVersion) returns (.short.VersionInfo);
+  rpc SetAutoUpdate(.short.SetAutoUpdate) returns (.short.VersionInfo);
   rpc GetSafety(.short.GetSafety) returns (.short.SafetyInfo);
   rpc FindLink(.short.FindLink) returns (.short.ReviewedLink);
   rpc ReviewLink(.short.ReviewLink) returns (.short.Done);
@@ -100,6 +104,9 @@ message CheckDomain {
 
 message CheckSetup {
   string code = 1;
+}
+
+message CheckVersion {
 }
 
 message Checker {
@@ -218,6 +225,9 @@ message GetStats {
   int32 days = 2;
 }
 
+message GetVersion {
+}
+
 message ImportLinks {
   repeated ShortenLink links = 1;
 }
@@ -229,6 +239,9 @@ message Imported {
 message ImportedRow {
   string short_url = 1;
   string error = 2;
+}
+
+message InstallVersion {
 }
 
 message Link {
@@ -358,6 +371,10 @@ message ServerInfo {
   bool sign_up_is_fixed = 5;
 }
 
+message SetAutoUpdate {
+  bool on = 1;
+}
+
 message SetSite {
   string host = 1;
   string rule = 2;
@@ -482,6 +499,20 @@ message UserInfo {
 message UserPage {
   repeated UserInfo users = 1;
   string next = 2;
+}
+
+message VersionInfo {
+  string version = 1;
+  string newest = 2;
+  bool is_newer = 3;
+  string notes_url = 4;
+  int64 checked_at = 5;
+  bool check_failed = 6;
+  bool checks = 7;
+  bool can_install = 8;
+  bool installing = 9;
+  string problem = 10;
+  bool auto_update = 11;
 }
 
 message Webhook {

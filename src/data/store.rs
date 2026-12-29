@@ -719,13 +719,28 @@ impl Reports for Db {
 /// The rule is one byte in `meta`.
 const SIGN_UP: &str = "allow_sign_up";
 
-fn save_rules(tx: &Transaction<'_>, rules: Rules) -> rusqlite::Result<()> {
+/// So is whether new releases are installed without asking.
+const AUTO_UPDATE: &str = "auto_update";
+
+fn save_flag(tx: &Transaction<'_>, key: &str, on: bool) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO meta (key, value) VALUES (?1, ?2)
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-        params![SIGN_UP, [u8::from(rules.sign_up)]],
+        params![key, [u8::from(on)]],
     )?;
     Ok(())
+}
+
+fn flag(conn: &Connection, key: &str) -> rusqlite::Result<Option<bool>> {
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| {
+        r.get::<_, [u8; 1]>(0)
+    })
+    .optional()
+    .map(|v| v.map(|[on]| on == 1))
+}
+
+fn save_rules(tx: &Transaction<'_>, rules: Rules) -> rusqlite::Result<()> {
+    save_flag(tx, SIGN_UP, rules.sign_up)
 }
 
 fn any_account(conn: &Connection) -> rusqlite::Result<bool> {
@@ -766,17 +781,19 @@ impl Accounts for Db {
     }
 
     fn rules(&self) -> Result<Option<Rules>> {
-        self.read(|c| {
-            c.query_row("SELECT value FROM meta WHERE key = ?1", [SIGN_UP], |r| {
-                r.get::<_, [u8; 1]>(0)
-            })
-            .optional()
-            .map(|v| v.map(|[on]| Rules { sign_up: on == 1 }))
-        })
+        self.read(|c| Ok(flag(c, SIGN_UP)?.map(|sign_up| Rules { sign_up })))
     }
 
     fn set_rules(&self, rules: Rules) -> Result<()> {
         self.write(|tx| save_rules(tx, rules))
+    }
+
+    fn auto_update(&self) -> Result<bool> {
+        self.read(|c| Ok(flag(c, AUTO_UPDATE)?.unwrap_or(false)))
+    }
+
+    fn set_auto_update(&self, on: bool) -> Result<()> {
+        self.write(|tx| save_flag(tx, AUTO_UPDATE, on))
     }
 
     fn insert_account(&self, email: &str, password_hash: &str, now: i64) -> Result<Option<User>> {

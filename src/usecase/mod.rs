@@ -11,6 +11,7 @@ pub mod ports;
 mod safety;
 mod server;
 mod users;
+mod version;
 
 use std::sync::{Arc, Mutex};
 
@@ -25,9 +26,10 @@ pub use links::*;
 pub use safety::*;
 pub use server::*;
 pub use users::*;
+pub use version::*;
 
 use crate::domain::Site;
-use ports::{ClickStats, Disk, Dns, RouteCache, Safety, Store};
+use ports::{ClickStats, Disk, Dns, Releases, RouteCache, Safety, Store};
 
 /// How long something deleted can be brought back, in seconds.
 pub const UNDO_SECS: i64 = 24 * 60 * 60;
@@ -46,6 +48,8 @@ pub struct Core {
     pub clicks: Arc<dyn ClickStats>,
     /// Bad addresses.
     pub safety: Arc<dyn Safety>,
+    /// Newer versions of this program.
+    pub releases: Arc<dyn Releases>,
     /// Held by the scan, of which one runs at a time.
     pub scanning: Mutex<()>,
     /// DNS.
