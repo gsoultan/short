@@ -77,7 +77,6 @@ impl Callers {
                 ip: client_ip(req, &me.trust_proxy),
                 token: None,
                 is_rest: true,
-                by_key: true,
                 session: RefCell::new(None),
             });
             match bearer(req) {
@@ -97,7 +96,6 @@ impl Callers {
                 ip: client_ip(req, &me.trust_proxy),
                 token: token.map(str::to_owned),
                 is_rest: false,
-                by_key: bearer(req).is_some(),
                 session: RefCell::new(None),
             };
             let mut user = None;

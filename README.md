@@ -12,6 +12,7 @@ A URL shortener you run yourself: one program, one folder of data.
   tools for the admin to block links, sites and accounts.
 - A live page for the admin with the processor, memory, disk and visits of
   the server.
+- Users with roles, who share one set of links.
 - Your own domains, CSV import and export, QR codes, webhooks, API keys, and
   a REST, gRPC and Connect API.
 - An app that installs on phones and computers and works offline.
@@ -84,8 +85,7 @@ is an account.
 journalctl -u short | grep setup     # or: docker logs short 2>&1 | grep setup
 ```
 
-The admin can change those choices under Settings. A password can be changed
-there too, but not reset, since the server sends no email.
+The admin can change those choices under Settings, and add people under Users.
 
 A server that had accounts before it had admins stays as it was. To name an
 admin there, or another one on any server:
@@ -94,6 +94,28 @@ admin there, or another one on any server:
 short admin you@example.com          # or: docker exec short short admin you@example.com
 sudo -u short env DATA_DIR=/var/lib/short short admin you@example.com    # with a package
 ```
+
+### Users
+
+An administrator adds people under Users with a role:
+
+| Role | |
+| --- | --- |
+| Administrator | Everything: links, domains, webhooks, users, settings and safety |
+| Operator | Creates, changes and deletes the team's links, also on its domains |
+| Viewer | Sees the team's links and their clicks, and changes nothing |
+| Member | Has links, domains and webhooks of their own, which only they see |
+
+The first three are the team, and share one set of links, domains and
+webhooks. Whoever makes an account by themselves is a member. Making a member
+an operator, say, brings their links into the team.
+
+The server sends no email, so it shows a new user's password once, to pass
+on. An administrator gives out a new one the same way when someone forgets
+theirs. If the only administrator does, name another with `short admin`.
+
+Someone who is removed can't sign in, and their API keys stop. The team keeps
+their links. This can be undone for a day.
 
 ## Configuration
 
@@ -290,8 +312,25 @@ curl https://sho.rt/api/v1/links \
 | `POST /api/v1/links/import` | Make up to 200 links |
 | `GET /api/v1/qr?code=launch` | Draw a QR code |
 
-A key is only for links: keys, domains, webhooks and settings are changed in
-the app. To repeat a request that got no answer, send the same `request_id`
+An administrator can also make a key that manages users:
+
+| | |
+| --- | --- |
+| `GET /api/v1/users?query=&cursor=&limit=` | List users |
+| `POST /api/v1/users` | Add one, with `email` and `role`; answers with their password |
+| `PATCH`, `DELETE /api/v1/users/{id}` | Change their role, or remove them |
+| `POST /api/v1/users/{id}/restore` | Bring back one removed less than a day ago |
+| `POST /api/v1/users/{id}/password` | Give them a new password |
+
+Or one that reads the server's metrics:
+
+| | |
+| --- | --- |
+| `GET /api/v1/metrics?after=` | Read the last five minutes, or only what came after the `at` of a sample |
+
+A key does what was chosen when it was made, and never more than its owner
+may. None can add or change administrators. Keys, domains, webhooks and
+settings are changed in the app. To repeat a request that got no answer, send the same `request_id`
 both times, and only one link is made.
 
 The same calls work over gRPC and Connect, from

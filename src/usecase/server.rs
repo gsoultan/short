@@ -7,7 +7,8 @@ use kakarot::{Code, Error, Result};
 use super::ports::Store;
 use super::{Core, field, get_account, password, sha256, start_session};
 use crate::domain::{
-    Account, FinishSetup, Metrics, ServerInfo, UpdateServer, User, now, plain_code, setup_code,
+    Account, FinishSetup, Metrics, Role, ServerInfo, UpdateServer, User, now, plain_code,
+    setup_code,
 };
 
 /// Who may use the server without being invited.
@@ -158,8 +159,9 @@ pub fn finish_setup(core: &Core, input: &FinishSetup) -> Result<(Account, String
     Ok((get_account(core, &user)?, start_session(core, user.id)?))
 }
 
-pub(super) fn check_admin(core: &Core, user: &User) -> Result<()> {
-    if get_account(core, user)?.is_admin {
+/// Refuse anyone but an administrator.
+pub(super) fn check_admin(user: &User) -> Result<()> {
+    if user.role == Role::Administrator {
         return Ok(());
     }
     Err(Error::new(
@@ -173,7 +175,7 @@ pub(super) fn check_admin(core: &Core, user: &User) -> Result<()> {
 /// # Errors
 /// When the caller is no admin, or the database fails.
 pub fn get_server(core: &Core, user: &User) -> Result<ServerInfo> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     Ok(info(core, core.access.rules()))
 }
 
@@ -181,9 +183,9 @@ pub fn get_server(core: &Core, user: &User) -> Result<ServerInfo> {
 /// `after`.
 ///
 /// # Errors
-/// When the caller is no admin, or the database fails.
+/// When the caller is no admin.
 pub fn get_metrics(core: &Core, user: &User, after: i64) -> Result<Metrics> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     Ok(core.meter.read(after))
 }
 
@@ -192,7 +194,7 @@ pub fn get_metrics(core: &Core, user: &User, after: i64) -> Result<Metrics> {
 /// # Errors
 /// When the caller is no admin, or the database fails.
 pub fn update_server(core: &Core, user: &User, input: &UpdateServer) -> Result<ServerInfo> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     // What the environment decides keeps its own setting beneath, for
     // when the variable is gone.
     let (fixed, stored) = (core.access.fixed, core.access.state().stored);

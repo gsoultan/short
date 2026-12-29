@@ -6,6 +6,7 @@ import { methods } from '../api';
 import { useLook } from '../device';
 import { Icon, type IconName } from './icons';
 import { Logo } from './parts';
+import { useMay } from './role';
 
 const NAV: { to: string; name: string; icon: IconName }[] = [
   { to: '/app', name: 'Links', icon: 'links' },
@@ -15,9 +16,16 @@ const NAV: { to: string; name: string; icon: IconName }[] = [
   { to: '/app/settings', name: 'Settings', icon: 'settings' },
 ];
 
-/** Only for the admin. On phones, where there is no room, Settings has them. */
-const SAFETY = { to: '/app/safety', name: 'Safety', icon: 'shield' } as const;
-const ADMIN = [SAFETY, { to: '/app/metrics', name: 'Metrics', icon: 'chart' }] as const;
+/** Only for who may change them. */
+const CONNECT = ['/app/domains', '/app/webhooks'];
+
+const SAFETY = '/app/safety';
+/** Only for administrators. On phones, where there is no room, Settings has them. */
+const ADMIN: typeof NAV = [
+  { to: '/app/users', name: 'Users', icon: 'users' },
+  { to: SAFETY, name: 'Safety', icon: 'shield' },
+  { to: '/app/metrics', name: 'Metrics', icon: 'chart' },
+];
 
 // A link's clicks, its rules and the import page belong to Links.
 const isLinks = (path: string) => /^\/app(\/?$|\/links|\/import)/.test(path);
@@ -36,6 +44,8 @@ export function Shell({ path }: { path: string }) {
   const { online } = useNetwork();
   const account = useQuery(methods.getAccount).data;
   const waiting = Number(account?.waitingReports ?? 0);
+  const may = useMay();
+  const nav = NAV.filter((n) => may.connect || !CONNECT.includes(n.to));
   const current = (to: string) => (to === '/app' ? isLinks(path) : path.startsWith(to));
   return (
     <AppShell
@@ -54,7 +64,7 @@ export function Shell({ path }: { path: string }) {
           <Logo to="/app" />
         </div>
         <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
-          {[...NAV, ...(account?.isAdmin ? ADMIN : [])].map((n) => (
+          {[...nav, ...(may.administer ? ADMIN : [])].map((n) => (
             <Link
               key={n.to}
               to={n.to}
@@ -64,7 +74,7 @@ export function Shell({ path }: { path: string }) {
             >
               <Icon name={n.icon} size={18} />
               {n.name}
-              {n.to === SAFETY.to && waiting > 0 && (
+              {n.to === SAFETY && waiting > 0 && (
                 <span className="ml-auto rounded-full bg-badbg px-2 text-[13px] font-semibold text-bad" aria-label={`${waiting} reported`}>
                   {waiting}
                 </span>
@@ -84,7 +94,7 @@ export function Shell({ path }: { path: string }) {
               <span>
                 <strong>You’re offline.</strong>{' '}
                 {isLinks(path) && path.length < 6
-                  ? 'This is the list from your last visit. Links you add now are created when you reconnect.'
+                  ? `This is the list from your last visit.${may.edit ? ' Links you add now are created when you reconnect.' : ''}`
                   : 'This is what your last visit showed. Changes need a connection.'}
               </span>
             </p>
@@ -94,7 +104,7 @@ export function Shell({ path }: { path: string }) {
       </AppShell.Main>
       <AppShell.Footer hiddenFrom="sm" className="border-line! pb-[env(safe-area-inset-bottom)]">
         <nav aria-label="Main" className="flex">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <Link
               key={n.to}
               to={n.to}

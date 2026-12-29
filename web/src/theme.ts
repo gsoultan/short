@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Button,
   Card,
+  Checkbox,
   createTheme,
   type CSSVariablesResolver,
   Drawer,
@@ -106,6 +107,10 @@ export const theme = createTheme({
         indicator: { background: 'var(--tint)', boxShadow: 'none', borderRadius: 8 },
         label: { minHeight: 40, padding: '0 14px', fontSize: 15, display: 'grid', placeItems: 'center' },
       },
+    }),
+    Checkbox: Checkbox.extend({
+      defaultProps: { size: 'md' },
+      styles: { body: { alignItems: 'center', minHeight: 44 }, label: { fontSize: 16 } },
     }),
     Switch: Switch.extend({ defaultProps: { size: 'lg' } }),
     Drawer: Drawer.extend({

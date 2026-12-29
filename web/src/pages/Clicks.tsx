@@ -10,6 +10,7 @@ import { countryName } from '../lib/countries';
 import { bare, count, percent, plural, utcDay } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { Await, Back, Bar, Figure, Page } from '../ui/parts';
+import { useMay } from '../ui/role';
 import { copy } from '../ui/tell';
 
 const route = getRouteApi('/app/in/app/links/$id');
@@ -18,6 +19,7 @@ const DEVICES: Record<string, string> = { phone: 'Phone', computer: 'Computer', 
 
 export function Clicks() {
   const { id } = route.useParams();
+  const may = useMay();
   const [days, setDays] = useState('30');
   const [table, setTable] = useState(false);
   const link = useQuery(methods.getLink, { id: BigInt(id) });
@@ -38,18 +40,22 @@ export function Clicks() {
                 <Button variant="ink" leftSection={<Icon name="copy" />} onClick={() => copy(l.shortUrl, `${l.host}/${l.code}`)}>
                   Copy
                 </Button>
-                <Button component={To} to="/app" search={{ edit: id } as never} variant="default" leftSection={<Icon name="edit" />}>
-                  Edit
-                </Button>
-                <Button
-                  component={To}
-                  to="/app/links/$id/routes"
-                  params={{ id } as never}
-                  variant="default"
-                  leftSection={<Icon name="routes" />}
-                >
-                  Where it goes
-                </Button>
+                {may.edit && (
+                  <>
+                    <Button component={To} to="/app" search={{ edit: id } as never} variant="default" leftSection={<Icon name="edit" />}>
+                      Edit
+                    </Button>
+                    <Button
+                      component={To}
+                      to="/app/links/$id/routes"
+                      params={{ id } as never}
+                      variant="default"
+                      leftSection={<Icon name="routes" />}
+                    >
+                      Where it goes
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
             <div className="flex flex-wrap justify-end gap-2.5">

@@ -282,8 +282,9 @@ impl ClickStats for Clicks {
         Ok(out)
     }
 
-    fn total(&self, owner: i64, days: i32, now: i64) -> Result<i64> {
-        let filter = field("owner").eq(owner.to_string().as_str());
+    fn total(&self, owners: &[i64], days: i32, now: i64) -> Result<i64> {
+        let names: Vec<String> = owners.iter().map(ToString::to_string).collect();
+        let filter = field("owner").is_in(names.iter().map(String::as_str));
         let mut total = 0;
         self.aggregate(
             &Aggregate::count(range(period(days, now)).filter(&filter)),
@@ -365,7 +366,7 @@ mod tests {
             clicks.recent(&[2, 9, 1], 3, NOW).unwrap(),
             [[0, 1, 0], [0, 0, 0], [1, 0, 3]]
         );
-        assert_eq!(clicks.total(7, 30, NOW).unwrap(), 5);
-        assert_eq!(clicks.total(8, 30, NOW).unwrap(), 0);
+        assert_eq!(clicks.total(&[8, 7], 30, NOW).unwrap(), 5);
+        assert_eq!(clicks.total(&[8], 30, NOW).unwrap(), 0);
     }
 }

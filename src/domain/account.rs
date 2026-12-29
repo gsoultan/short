@@ -3,15 +3,6 @@ use kakarot::{Error, Result};
 use kinetio_http::json::{FromJson, ToJson};
 use kinetio_http::protobuf::Message;
 
-/// The authenticated caller, carried in the context.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct User {
-    /// The account's id.
-    pub id: i64,
-    /// Its email address.
-    pub email: String,
-}
-
 /// How long click history may be kept, in days.
 pub const RETENTION_DAYS: [i32; 3] = [90, 365, 730];
 
@@ -35,6 +26,10 @@ pub struct Account {
     /// How many reported links wait for an admin; 0 for anyone else.
     #[proto(4)]
     pub waiting_reports: i64,
+    /// `administrator`, `operator`, `viewer`, or `member` for someone with
+    /// only their own links.
+    #[proto(5)]
+    pub role: String,
 }
 
 /// Creates an account and signs in.
@@ -121,11 +116,16 @@ fn email_ok(s: &str) -> bool {
         && !s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// What is wrong with an email address.
+pub(super) fn email_problem(email: &str) -> Option<&'static str> {
+    (!email_ok(email)).then_some("Enter an email address, like you@example.com.")
+}
+
 impl Validate for SignUp {
     fn validate(&self) -> Result<()> {
         let mut fields = Vec::new();
-        if !email_ok(&self.email) {
-            fields.push(("email", "Enter an email address, like you@example.com."));
+        if let Some(p) = email_problem(&self.email) {
+            fields.push(("email", p));
         }
         if let Some(p) = password_problem(&self.password) {
             fields.push(("password", p));
@@ -191,6 +191,9 @@ pub struct ApiKey {
     /// When it was made.
     #[proto(5)]
     pub created_at: i64,
+    /// What it is for: `links`, `users` or `metrics`.
+    #[proto(6)]
+    pub permissions: Vec<String>,
 }
 
 /// Lists the account's API keys.
@@ -211,6 +214,10 @@ pub struct CreateApiKey {
     /// What will use it.
     #[proto(1)]
     pub name: String,
+    /// What it is for: `links`, or for an administrator also `users` and
+    /// `metrics`. Empty for only `links`.
+    #[proto(2)]
+    pub permissions: Vec<String>,
 }
 
 /// A new key with its secret, which is never shown again.

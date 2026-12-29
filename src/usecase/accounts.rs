@@ -26,7 +26,10 @@ pub(super) fn start_session(core: &Core, user: i64) -> Result<String> {
 pub fn sign_up(core: &Core, input: &SignUp) -> Result<(Account, String)> {
     let hash = password::hash(&input.password)?;
     let Some(user) = core.store.insert_account(&input.email, &hash, now())? else {
-        let m = "That email address already has an account. Sign in instead.";
+        let m = match core.store.account_by_email(&input.email)? {
+            Some(_) => "That email address already has an account. Sign in instead.",
+            None => "That email address was removed from this server. Its admin can add it again.",
+        };
         return Err(Error::conflict(m).with_field("email", m));
     };
     Ok((get_account(core, &user)?, start_session(core, user.id)?))
@@ -80,7 +83,8 @@ pub fn change_password(
         ));
     }
     let hash = password::hash(&input.password)?;
-    core.store.set_password(user.id, &hash, &sha256(token))
+    core.store
+        .set_password(user.id, &hash, Some(&sha256(token)))
 }
 
 /// End a session.
@@ -159,11 +163,13 @@ pub fn create_key(core: &Core, user: &User, input: &CreateApiKey) -> Result<Crea
     if core.store.keys(user.id)?.len() >= MAX_KEYS {
         return Err(field("name", "You have 50 keys. Turn one off first."));
     }
+    let permissions = super::users::permissions(user, &input.permissions)?;
     let secret = format!("sk_{}", random_base62(32));
     let key = ApiKey {
         name: name.to_owned(),
         prefix: secret.chars().take(7).collect(),
         created_at: now(),
+        permissions: permissions.iter().map(|p| p.name().to_owned()).collect(),
         ..ApiKey::default()
     };
     let key = core.store.insert_key(user.id, &key, &sha256(&secret))?;
@@ -185,7 +191,7 @@ pub fn set_key_revoked(core: &Core, user: &User, id: i64, revoked: bool) -> Resu
     Err(missing("key"))
 }
 
-/// Whose API key `secret` is.
+/// Whose API key `secret` is, with what it is for.
 ///
 /// # Errors
 /// When the database fails.
