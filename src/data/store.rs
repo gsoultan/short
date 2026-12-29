@@ -9,12 +9,12 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, Transaction, named
 use rusqlite_migration::{M, Migrations};
 
 use crate::domain::{
-    Account, ApiKey, Delivery, Domain, MILESTONES, Overview, SiteRule, Suspended, Target, User,
-    Webhook,
+    Account, ApiKey, Delivery, Domain, MILESTONES, Overview, Permission, Role, SiteRule, Suspended,
+    Target, User, UserInfo, Webhook,
 };
 use crate::usecase::ports::{
     AccountRow, Accounts, Attempt, Domains, DueDelivery, Hooks, LinkFilter, LinkRow, Links,
-    Reports, Reviewed,
+    Reports, Reviewed, UserFilter, Users,
 };
 use crate::usecase::{Rules, undo_limit};
 
@@ -22,6 +22,7 @@ const MIGRATIONS: &[M<'_>] = &[
     M::up(include_str!("../../migrations/001_init.sql")),
     M::up(include_str!("../../migrations/002_admin.sql")),
     M::up(include_str!("../../migrations/003_safety.sql")),
+    M::up(include_str!("../../migrations/004_roles.sql")),
 ];
 
 /// Readers kept open for reuse; more are opened when more are needed.
@@ -137,7 +138,8 @@ impl Db {
     }
 
     /// Add clicks to links' totals. A link that passes a milestone gets
-    /// it noted, and a delivery queued for each of its owner's webhooks.
+    /// it noted, and a delivery queued for each webhook of its owner's, or
+    /// their team's.
     /// Returns whether any was queued.
     ///
     /// # Errors
@@ -163,7 +165,9 @@ impl Db {
                     queued += tx.execute(
                         "INSERT INTO webhook_deliveries (webhook_id, milestone_id, created_at, next_at)
                          SELECT w.id, ?2, ?3, ?3
-                         FROM links l JOIN webhooks w ON w.user_id = l.user_id
+                         FROM links l JOIN users o ON o.id = l.user_id
+                         JOIN webhooks w ON w.user_id = o.id OR (o.role <> 'member'
+                           AND w.user_id IN (SELECT id FROM users WHERE role <> 'member'))
                          WHERE l.id = ?1 AND w.deleted_at IS NULL",
                         [*link, tx.last_insert_rowid(), now],
                     )?;
@@ -184,6 +188,14 @@ impl Db {
             tx.execute("DELETE FROM links WHERE deleted_at < ?1", [gone])?;
             tx.execute("DELETE FROM webhooks WHERE deleted_at < ?1", [gone])?;
             tx.execute("DELETE FROM api_keys WHERE revoked_at < ?1", [gone])?;
+            tx.execute(
+                "DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE removed_at < ?1)",
+                [gone],
+            )?;
+            tx.execute(
+                "UPDATE users SET password_hash = '' WHERE removed_at < ?1 AND password_hash <> ''",
+                [gone],
+            )?;
             tx.execute("DELETE FROM sessions WHERE expires_at < ?1", [now])?;
             tx.execute(
                 "DELETE FROM webhook_deliveries WHERE next_at IS NULL AND created_at < ?1",
@@ -203,7 +215,10 @@ impl Db {
             Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(sql)?;
         setup(&conn).map_err(sql)?;
         let n = conn
-            .execute("UPDATE users SET is_admin = 1 WHERE email = ?1", [email])
+            .execute(
+                "UPDATE users SET role = 'administrator' WHERE email = ?1 AND removed_at IS NULL",
+                [email],
+            )
             .map_err(sql)?;
         Ok(n == 1)
     }
@@ -222,6 +237,32 @@ impl Db {
         conn.execute("VACUUM INTO ?1", [to]).map_err(sql)?;
         Ok(())
     }
+}
+
+/// The condition that `column` is an account whose things `user` has:
+/// their own, or anyone's in the team. `param` is where their id is bound.
+fn had_by(user: &User, column: &str, param: &str) -> String {
+    if user.role.in_team() {
+        format!("{column} IN (SELECT id FROM users WHERE role <> 'member') AND {param} IS NOT NULL")
+    } else {
+        format!("{column} = {param}")
+    }
+}
+
+/// A [`Role`] or [`Permission`] that the database cannot hold.
+fn unknown(column: usize) -> rusqlite::Error {
+    rusqlite::Error::InvalidColumnType(column, "name".to_owned(), rusqlite::types::Type::Text)
+}
+
+fn role(r: &Row<'_>, column: usize) -> rusqlite::Result<Role> {
+    Role::named(&r.get::<_, String>(column)?).ok_or_else(|| unknown(column))
+}
+
+fn permissions(r: &Row<'_>, column: usize) -> rusqlite::Result<Vec<Permission>> {
+    r.get::<_, String>(column)?
+        .split(',')
+        .map(|name| Permission::named(name).ok_or_else(|| unknown(column)))
+        .collect()
 }
 
 /// The columns of a [`LinkRow`], for [`link_row`].
@@ -336,7 +377,7 @@ fn save_targets(tx: &Transaction<'_>, row: &LinkRow) -> rusqlite::Result<()> {
 }
 
 impl Links for Db {
-    fn insert_link(&self, link: &LinkRow) -> Result<Option<LinkRow>> {
+    fn insert_link(&self, user: &User, link: &LinkRow) -> Result<Option<LinkRow>> {
         self.write(|tx| {
             if let Some(request) = &link.request_id {
                 let made = link_where(
@@ -348,12 +389,15 @@ impl Links for Db {
                     return Ok(made);
                 }
             }
-            // The owner may reuse the code of a link they just deleted,
+            // Whoever has a link they just deleted may reuse its code,
             // but not to be rid of the admin's decision or of reports.
             tx.execute(
-                "DELETE FROM links WHERE domain_id = ?1 AND code = ?2 AND user_id = ?3 AND deleted_at IS NOT NULL
-                 AND NOT is_removed AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.link_id = links.id)",
-                params![link.domain_id, link.code, link.owner],
+                &format!(
+                    "DELETE FROM links WHERE domain_id = ?1 AND code = ?2 AND {} AND deleted_at IS NOT NULL
+                     AND NOT is_removed AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.link_id = links.id)",
+                    had_by(user, "user_id", "?3")
+                ),
+                params![link.domain_id, link.code, user.id],
             )?;
             let n = tx.execute(
                 "INSERT INTO links (domain_id, code, target_url, weight, user_id, expires_at, password_hash, created_at, request_id)
@@ -379,12 +423,15 @@ impl Links for Db {
         })
     }
 
-    fn link(&self, owner: i64, id: i64) -> Result<Option<LinkRow>> {
+    fn link(&self, user: &User, id: i64) -> Result<Option<LinkRow>> {
         self.read(|c| {
             link_where(
                 c,
-                "WHERE l.id = ?1 AND l.user_id = ?2 AND l.deleted_at IS NULL",
-                [id, owner],
+                &format!(
+                    "WHERE l.id = ?1 AND {} AND l.deleted_at IS NULL",
+                    had_by(user, "l.user_id", "?2")
+                ),
+                [id, user.id],
             )
         })
     }
@@ -411,20 +458,23 @@ impl Links for Db {
         })
     }
 
-    fn set_deleted(&self, owner: i64, id: i64, at: Option<i64>) -> Result<Option<(i64, String)>> {
+    fn set_deleted(&self, user: &User, id: i64, at: Option<i64>) -> Result<Option<(i64, String)>> {
         self.write(|tx| {
             tx.query_row(
-                "UPDATE links SET deleted_at = ?3
-                 WHERE id = ?1 AND user_id = ?2 AND (deleted_at IS NULL) = (?3 IS NOT NULL)
-                 RETURNING domain_id, code",
-                params![id, owner, at],
+                &format!(
+                    "UPDATE links SET deleted_at = ?3
+                     WHERE id = ?1 AND {} AND (deleted_at IS NULL) = (?3 IS NOT NULL)
+                     RETURNING domain_id, code",
+                    had_by(user, "user_id", "?2")
+                ),
+                params![id, user.id, at],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
         })
     }
 
-    fn list_links(&self, f: &LinkFilter) -> Result<Vec<LinkRow>> {
+    fn list_links(&self, user: &User, f: &LinkFilter) -> Result<Vec<LinkRow>> {
         let (page, order) = if f.by_clicks {
             (
                 "(l.clicks, l.id) < (:clicks, :id)",
@@ -441,8 +491,16 @@ impl Links for Db {
             }
             _ => ":now IS NOT NULL",
         };
+        // The plus keeps SQLite from collecting all of the team's links to
+        // sort them: it reads them in order until the page is full.
+        let column = if user.role.in_team() {
+            "+l.user_id"
+        } else {
+            "l.user_id"
+        };
+        let theirs = had_by(user, column, ":user");
         let rest = format!(
-            "WHERE l.user_id = :owner AND l.deleted_at IS NULL AND {page} AND {status}
+            "WHERE {theirs} AND l.deleted_at IS NULL AND {page} AND {status}
              AND (:query = '' OR instr(lower(d.host || '/' || l.code), lower(:query)) > 0
                   OR instr(lower(l.target_url), lower(:query)) > 0)
              ORDER BY {order} LIMIT :limit"
@@ -453,19 +511,22 @@ impl Links for Db {
                 c,
                 &rest,
                 named_params! {
-                    ":owner": f.owner, ":clicks": clicks, ":id": id, ":now": f.now,
+                    ":user": user.id, ":clicks": clicks, ":id": id, ":now": f.now,
                     ":query": f.query, ":limit": f.limit,
                 },
             )
         })
     }
 
-    fn overview(&self, owner: i64) -> Result<(Overview, Option<LinkRow>)> {
+    fn overview(&self, user: &User) -> Result<(Overview, Option<LinkRow>)> {
         self.read(|c| {
             let counts = c.query_row(
-                "SELECT count(*), COALESCE(sum(is_blocked OR is_removed), 0) FROM links
-                 WHERE user_id = ?1 AND deleted_at IS NULL",
-                [owner],
+                &format!(
+                    "SELECT count(*), COALESCE(sum(is_blocked OR is_removed), 0) FROM links
+                     WHERE {} AND deleted_at IS NULL",
+                    had_by(user, "user_id", "?1")
+                ),
+                [user.id],
                 |r| {
                     Ok(Overview {
                         links: r.get(0)?,
@@ -476,9 +537,12 @@ impl Links for Db {
             )?;
             let top = link_where(
                 c,
-                "WHERE l.user_id = ?1 AND l.deleted_at IS NULL AND l.clicks > 0
-                 ORDER BY l.clicks DESC, l.id DESC LIMIT 1",
-                [owner],
+                &format!(
+                    "WHERE {} AND l.deleted_at IS NULL AND l.clicks > 0
+                     ORDER BY l.clicks DESC, l.id DESC LIMIT 1",
+                    had_by(user, "l.user_id", "?1")
+                ),
+                [user.id],
             )?;
             Ok((counts, top))
         })
@@ -518,7 +582,7 @@ fn reviewed_where(
             continue;
         };
         let owner = conn
-            .prepare_cached("SELECT email, is_admin FROM users WHERE id = ?1")?
+            .prepare_cached("SELECT email, role = 'administrator' FROM users WHERE id = ?1")?
             .query_row([link.owner], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         let (owner, owner_is_admin) = owner.unwrap_or_default();
@@ -591,7 +655,8 @@ impl Reports for Db {
     fn set_suspended(&self, user: i64, at: Option<i64>) -> Result<bool> {
         self.write(|tx| {
             let n = tx.execute(
-                "UPDATE users SET suspended_at = ?2 WHERE id = ?1 AND NOT is_admin",
+                "UPDATE users SET suspended_at = ?2
+                 WHERE id = ?1 AND (role <> 'administrator' OR ?2 IS NULL)",
                 params![user, at],
             )?;
             if n == 1 && at.is_some() {
@@ -685,8 +750,8 @@ impl Accounts for Db {
                 return Ok(None);
             }
             tx.execute(
-                "INSERT INTO users (email, password_hash, retention_days, is_admin, created_at)
-                 VALUES (?1, ?2, ?3, 1, ?4)",
+                "INSERT INTO users (email, password_hash, retention_days, role, created_at)
+                 VALUES (?1, ?2, ?3, 'administrator', ?4)",
                 params![email, password_hash, retention_days, now],
             )?;
             let id = tx.last_insert_rowid();
@@ -694,6 +759,8 @@ impl Accounts for Db {
             Ok(Some(User {
                 id,
                 email: email.to_owned(),
+                role: Role::Administrator,
+                key: None,
             }))
         })
     }
@@ -721,6 +788,8 @@ impl Accounts for Db {
             Ok((n == 1).then(|| User {
                 id: tx.last_insert_rowid(),
                 email: email.to_owned(),
+                role: Role::Member,
+                key: None,
             }))
         })
     }
@@ -728,22 +797,25 @@ impl Accounts for Db {
     fn account_by_email(&self, email: &str) -> Result<Option<AccountRow>> {
         self.read(|c| {
             c.query_row(
-                "SELECT id, email, password_hash, retention_days, is_admin, suspended_at IS NOT NULL
-                 FROM users WHERE email = ?1",
+                "SELECT id, email, password_hash, retention_days, role, suspended_at IS NOT NULL
+                 FROM users WHERE email = ?1 AND removed_at IS NULL",
                 [email],
                 |r| {
-                    let email: String = r.get(1)?;
+                    let (email, role): (String, Role) = (r.get(1)?, role(r, 4)?);
                     Ok(AccountRow {
                         user: User {
                             id: r.get(0)?,
                             email: email.clone(),
+                            role,
+                            key: None,
                         },
                         password_hash: r.get(2)?,
                         account: Account {
                             email,
                             retention_days: r.get(3)?,
-                            is_admin: r.get(4)?,
+                            is_admin: role == Role::Administrator,
                             waiting_reports: 0,
+                            role: role.name().to_owned(),
                         },
                         is_suspended: r.get(5)?,
                     })
@@ -756,14 +828,16 @@ impl Accounts for Db {
     fn account(&self, user: i64) -> Result<Option<Account>> {
         self.read(|c| {
             c.query_row(
-                "SELECT email, retention_days, is_admin FROM users WHERE id = ?1",
+                "SELECT email, retention_days, role FROM users WHERE id = ?1",
                 [user],
                 |r| {
+                    let role = role(r, 2)?;
                     Ok(Account {
                         email: r.get(0)?,
                         retention_days: r.get(1)?,
-                        is_admin: r.get(2)?,
+                        is_admin: role == Role::Administrator,
                         waiting_reports: 0,
+                        role: role.name().to_owned(),
                     })
                 },
             )
@@ -771,14 +845,14 @@ impl Accounts for Db {
         })
     }
 
-    fn set_password(&self, user: i64, password_hash: &str, keep: &[u8; 32]) -> Result<()> {
+    fn set_password(&self, user: i64, password_hash: &str, keep: Option<&[u8; 32]>) -> Result<()> {
         self.write(|tx| {
             tx.execute(
                 "UPDATE users SET password_hash = ?2 WHERE id = ?1",
                 params![user, password_hash],
             )?;
             tx.execute(
-                "DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2",
+                "DELETE FROM sessions WHERE user_id = ?1 AND token_hash IS NOT ?2",
                 params![user, keep],
             )?;
             Ok(())
@@ -808,13 +882,16 @@ impl Accounts for Db {
     fn session(&self, token: &[u8; 32], now: i64) -> Result<Option<(User, i64)>> {
         self.read(|c| {
             c.prepare_cached(
-                "SELECT u.id, u.email, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id
-                 WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.suspended_at IS NULL",
+                "SELECT u.id, u.email, s.expires_at, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+                 WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.suspended_at IS NULL
+                   AND u.removed_at IS NULL",
             )?
             .query_row(params![token, now], |r| {
                 let user = User {
                     id: r.get(0)?,
                     email: r.get(1)?,
+                    role: role(r, 3)?,
+                    key: None,
                 };
                 Ok((user, r.get(2)?))
             })
@@ -842,8 +919,16 @@ impl Accounts for Db {
     fn insert_key(&self, user: i64, key: &ApiKey, hash: &[u8; 32]) -> Result<ApiKey> {
         self.write(|tx| {
             tx.execute(
-                "INSERT INTO api_keys (user_id, name, prefix, key_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![user, key.name, key.prefix, hash, key.created_at],
+                "INSERT INTO api_keys (user_id, name, prefix, key_hash, created_at, permissions)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    user,
+                    key.name,
+                    key.prefix,
+                    hash,
+                    key.created_at,
+                    key.permissions.join(",")
+                ],
             )?;
             Ok(ApiKey {
                 id: tx.last_insert_rowid(),
@@ -855,7 +940,7 @@ impl Accounts for Db {
     fn keys(&self, user: i64) -> Result<Vec<ApiKey>> {
         self.read(|c| {
             c.prepare_cached(
-                "SELECT id, name, prefix, last_used_at, created_at FROM api_keys
+                "SELECT id, name, prefix, last_used_at, created_at, permissions FROM api_keys
                  WHERE user_id = ?1 AND revoked_at IS NULL ORDER BY id DESC",
             )?
             .query_map([user], |r| {
@@ -865,6 +950,11 @@ impl Accounts for Db {
                     prefix: r.get(2)?,
                     last_used_at: r.get(3)?,
                     created_at: r.get(4)?,
+                    permissions: r
+                        .get::<_, String>(5)?
+                        .split(',')
+                        .map(str::to_owned)
+                        .collect(),
                 })
             })?
             .collect()
@@ -885,13 +975,16 @@ impl Accounts for Db {
     fn use_key(&self, hash: &[u8; 32], now: i64) -> Result<Option<User>> {
         let found = self.read(|c| {
             c.prepare_cached(
-                "SELECT u.id, u.email, k.id, k.last_used_at FROM api_keys k JOIN users u ON u.id = k.user_id
-                 WHERE k.key_hash = ?1 AND k.revoked_at IS NULL AND u.suspended_at IS NULL",
+                "SELECT u.id, u.email, k.id, k.last_used_at, u.role, k.permissions FROM api_keys k JOIN users u ON u.id = k.user_id
+                 WHERE k.key_hash = ?1 AND k.revoked_at IS NULL AND u.suspended_at IS NULL
+                   AND u.removed_at IS NULL",
             )?
             .query_row([hash], |r| {
                 let user = User {
                     id: r.get(0)?,
                     email: r.get(1)?,
+                    role: role(r, 4)?,
+                    key: Some(permissions(r, 5)?),
                 };
                 Ok((user, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
             })
@@ -910,6 +1003,135 @@ impl Accounts for Db {
             })?;
         }
         Ok(Some(user))
+    }
+}
+
+/// A user of [`UserInfo`], in the order users are listed.
+const USER: &str = "SELECT u.id, u.email, u.role,
+    (SELECT count(*) FROM links l WHERE l.user_id = u.id AND l.deleted_at IS NULL),
+    u.created_at, u.suspended_at IS NOT NULL,
+    CASE u.role WHEN 'administrator' THEN 0 WHEN 'operator' THEN 1 WHEN 'viewer' THEN 2 ELSE 3 END AS place
+    FROM users u WHERE u.removed_at IS NULL";
+
+fn user_row(r: &Row<'_>) -> rusqlite::Result<UserInfo> {
+    Ok(UserInfo {
+        id: r.get(0)?,
+        email: r.get(1)?,
+        role: r.get(2)?,
+        links: r.get(3)?,
+        created_at: r.get(4)?,
+        suspended: r.get(5)?,
+    })
+}
+
+fn user_with(conn: &Connection, id: i64) -> rusqlite::Result<Option<UserInfo>> {
+    conn.prepare_cached(&format!("{USER} AND u.id = ?1"))?
+        .query_row([id], user_row)
+        .optional()
+}
+
+/// The condition that `?1` still is an administrator, checked in the same
+/// transaction as the change: two who remove each other leave one.
+const BY_ADMIN: &str = "EXISTS (SELECT 1 FROM users
+    WHERE id = ?1 AND role = 'administrator' AND removed_at IS NULL)";
+
+impl Users for Db {
+    fn sharing(&self, user: &User) -> Result<Vec<i64>> {
+        self.read(|c| {
+            c.prepare_cached(&format!(
+                "SELECT id FROM users WHERE {}",
+                had_by(user, "id", "?1")
+            ))?
+            .query_map([user.id], |r| r.get(0))?
+            .collect()
+        })
+    }
+
+    fn users(&self, f: &UserFilter) -> Result<Vec<UserInfo>> {
+        let (place, id) = f.after.unwrap_or((-1, 0));
+        let limit = i64::try_from(f.limit).unwrap_or(i64::MAX);
+        self.read(|c| {
+            c.prepare_cached(&format!(
+                "{USER} AND (?1 = '' OR instr(lower(u.email), lower(?1)) > 0) AND (place, u.id) > (?2, ?3)
+                 ORDER BY place, u.id LIMIT ?4"
+            ))?
+            .query_map(params![f.query, place, id, limit], user_row)?
+            .collect()
+        })
+    }
+
+    fn user(&self, id: i64) -> Result<Option<UserInfo>> {
+        self.read(|c| user_with(c, id))
+    }
+
+    fn add_user(
+        &self,
+        email: &str,
+        role: Role,
+        password_hash: &str,
+        now: i64,
+    ) -> Result<Option<UserInfo>> {
+        self.write(|tx| {
+            let id: Option<i64> = tx
+                .query_row(
+                    "INSERT INTO users (email, password_hash, role, created_at) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash,
+                       role = excluded.role, created_at = excluded.created_at, removed_at = NULL
+                     WHERE removed_at IS NOT NULL AND suspended_at IS NULL
+                     RETURNING id",
+                    params![email, password_hash, role.name(), now],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(id) = id else { return Ok(None) };
+            tx.execute("DELETE FROM api_keys WHERE user_id = ?1", [id])?;
+            user_with(tx, id)
+        })
+    }
+
+    fn set_role(&self, by: i64, id: i64, role: Role) -> Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                &format!(
+                    "UPDATE users SET role = ?3 WHERE id = ?2 AND id <> ?1 AND removed_at IS NULL AND {BY_ADMIN}"
+                ),
+                params![by, id, role.name()],
+            )?;
+            Ok(n == 1)
+        })
+    }
+
+    fn remove_user(&self, by: i64, id: i64, now: i64) -> Result<bool> {
+        self.write(|tx| {
+            let n = tx.execute(
+                &format!(
+                    "UPDATE users SET removed_at = ?3 WHERE id = ?2 AND id <> ?1 AND removed_at IS NULL AND {BY_ADMIN}"
+                ),
+                [by, id, now],
+            )?;
+            if n == 1 {
+                tx.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
+            }
+            Ok(n == 1)
+        })
+    }
+
+    fn restorable(&self, id: i64, since: i64) -> Result<Option<Role>> {
+        self.read(|c| {
+            c.query_row(
+                "SELECT role FROM users WHERE id = ?1 AND removed_at >= ?2",
+                [id, since],
+                |r| role(r, 0),
+            )
+            .optional()
+        })
+    }
+
+    fn restore_user(&self, id: i64) -> Result<()> {
+        self.write(|tx| {
+            tx.execute("UPDATE users SET removed_at = NULL WHERE id = ?1", [id])?;
+            Ok(())
+        })
     }
 }
 
@@ -948,8 +1170,9 @@ impl Domains for Db {
         })
     }
 
-    fn domains(&self, user: i64) -> Result<Vec<Domain>> {
-        self.read(|c| domain_where(c, "WHERE d.user_id = ?1 ORDER BY d.id", [user]))
+    fn domains(&self, user: &User) -> Result<Vec<Domain>> {
+        let theirs = had_by(user, "d.user_id", "?1");
+        self.read(|c| domain_where(c, &format!("WHERE {theirs} ORDER BY d.id"), [user.id]))
     }
 
     fn insert_domain(&self, user: i64, host: &str, token: &str) -> Result<Option<Domain>> {
@@ -966,11 +1189,11 @@ impl Domains for Db {
         })
     }
 
-    fn set_domain_problem(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<()> {
+    fn set_domain_problem(&self, id: i64, now: i64, problem: &str) -> Result<()> {
         self.write(|tx| {
             tx.execute(
-                "UPDATE domains SET checked_at = ?3, problem = ?4 WHERE id = ?1 AND user_id = ?2",
-                params![id, user, now, problem],
+                "UPDATE domains SET checked_at = ?2, problem = ?3 WHERE id = ?1",
+                params![id, now, problem],
             )?;
             Ok(())
         })
@@ -983,33 +1206,29 @@ impl Domains for Db {
         })
     }
 
-    fn take_domain(&self, user: i64, id: i64, now: i64, problem: &str) -> Result<()> {
+    fn take_domain(&self, id: i64, now: i64, problem: &str) -> Result<()> {
         self.write(|tx| {
             tx.execute(
-                "UPDATE domains SET verified_at = NULL, checked_at = ?3, problem = ?4
-                 WHERE id != ?1 AND host = (SELECT host FROM domains WHERE id = ?1 AND user_id = ?2)",
-                params![id, user, now, problem],
+                "UPDATE domains SET verified_at = NULL, checked_at = ?2, problem = ?3
+                 WHERE id != ?1 AND host = (SELECT host FROM domains WHERE id = ?1)",
+                params![id, now, problem],
             )?;
             tx.execute(
-                "UPDATE domains SET verified_at = ?3, checked_at = ?3, problem = ''
-                 WHERE id = ?1 AND user_id = ?2",
-                [id, user, now],
+                "UPDATE domains SET verified_at = ?2, checked_at = ?2, problem = ''
+                 WHERE id = ?1",
+                [id, now],
             )?;
             Ok(())
         })
     }
 
-    fn delete_domain(&self, user: i64, id: i64) -> Result<()> {
+    fn delete_domain(&self, id: i64) -> Result<()> {
         self.write(|tx| {
             tx.execute(
-                "DELETE FROM links WHERE domain_id = ?1 AND deleted_at IS NOT NULL
-                 AND EXISTS (SELECT 1 FROM domains WHERE id = ?1 AND user_id = ?2)",
-                [id, user],
+                "DELETE FROM links WHERE domain_id = ?1 AND deleted_at IS NOT NULL",
+                [id],
             )?;
-            tx.execute(
-                "DELETE FROM domains WHERE id = ?1 AND user_id = ?2",
-                [id, user],
-            )?;
+            tx.execute("DELETE FROM domains WHERE id = ?1", [id])?;
             Ok(())
         })
     }
@@ -1033,15 +1252,16 @@ impl Hooks for Db {
         })
     }
 
-    fn hooks(&self, user: i64) -> Result<Vec<Webhook>> {
+    fn hooks(&self, user: &User) -> Result<Vec<Webhook>> {
         self.read(|c| {
-            c.prepare_cached(
+            c.prepare_cached(&format!(
                 "SELECT w.id, w.url, w.created_at, COALESCE(
                    (SELECT d.delivered_at IS NULL FROM webhook_deliveries d
                     WHERE d.webhook_id = w.id AND d.attempts > 0 ORDER BY d.id DESC LIMIT 1), 0)
-                 FROM webhooks w WHERE w.user_id = ?1 AND w.deleted_at IS NULL ORDER BY w.id DESC",
-            )?
-            .query_map([user], |r| {
+                 FROM webhooks w WHERE {} AND w.deleted_at IS NULL ORDER BY w.id DESC",
+                had_by(user, "w.user_id", "?1")
+            ))?
+            .query_map([user.id], |r| {
                 Ok(Webhook {
                     id: r.get(0)?,
                     url: r.get(1)?,
@@ -1053,20 +1273,23 @@ impl Hooks for Db {
         })
     }
 
-    fn set_hook_deleted(&self, user: i64, id: i64, at: Option<i64>) -> Result<bool> {
+    fn set_hook_deleted(&self, user: &User, id: i64, at: Option<i64>) -> Result<bool> {
         self.write(|tx| {
             let n = tx.execute(
-                "UPDATE webhooks SET deleted_at = ?3
-                 WHERE id = ?1 AND user_id = ?2 AND (deleted_at IS NULL) = (?3 IS NOT NULL)",
-                params![id, user, at],
+                &format!(
+                    "UPDATE webhooks SET deleted_at = ?3
+                     WHERE id = ?1 AND {} AND (deleted_at IS NULL) = (?3 IS NOT NULL)",
+                    had_by(user, "user_id", "?2")
+                ),
+                params![id, user.id, at],
             )?;
             Ok(n == 1)
         })
     }
 
-    fn deliveries(&self, user: i64) -> Result<Vec<Delivery>> {
+    fn deliveries(&self, user: &User) -> Result<Vec<Delivery>> {
         self.read(|c| {
-            c.prepare_cached(
+            c.prepare_cached(&format!(
                 "SELECT d.id, COALESCE(o.host || '/' || l.code, ''), COALESCE(m.clicks, 0), d.attempts,
                         d.response_status, d.error, d.created_at, COALESCE(d.next_at, 0),
                         d.delivered_at IS NOT NULL, w.url
@@ -1075,9 +1298,10 @@ impl Hooks for Db {
                  LEFT JOIN milestones m ON m.id = d.milestone_id
                  LEFT JOIN links l ON l.id = m.link_id
                  LEFT JOIN domains o ON o.id = l.domain_id
-                 WHERE w.user_id = ?1 ORDER BY d.id DESC LIMIT 50",
-            )?
-            .query_map([user], |r| {
+                 WHERE {} ORDER BY d.id DESC LIMIT 50",
+                had_by(user, "w.user_id", "?1")
+            ))?
+            .query_map([user.id], |r| {
                 let (next_at, delivered): (i64, bool) = (r.get(7)?, r.get(8)?);
                 let status = match (delivered, next_at) {
                     (true, _) => "delivered",
@@ -1101,24 +1325,30 @@ impl Hooks for Db {
         })
     }
 
-    fn queue_test(&self, user: i64, webhook: i64, now: i64) -> Result<bool> {
+    fn queue_test(&self, user: &User, webhook: i64, now: i64) -> Result<bool> {
         self.write(|tx| {
             let n = tx.execute(
-                "INSERT INTO webhook_deliveries (webhook_id, created_at, next_at)
-                 SELECT id, ?3, ?3 FROM webhooks WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
-                [webhook, user, now],
+                &format!(
+                    "INSERT INTO webhook_deliveries (webhook_id, created_at, next_at)
+                     SELECT id, ?3, ?3 FROM webhooks WHERE id = ?1 AND {} AND deleted_at IS NULL",
+                    had_by(user, "user_id", "?2")
+                ),
+                [webhook, user.id, now],
             )?;
             Ok(n == 1)
         })
     }
 
-    fn requeue(&self, user: i64, delivery: i64, now: i64) -> Result<bool> {
+    fn requeue(&self, user: &User, delivery: i64, now: i64) -> Result<bool> {
         self.write(|tx| {
             let n = tx.execute(
-                "UPDATE webhook_deliveries SET next_at = ?3, attempts = 0
-                 WHERE id = ?1 AND next_at IS NULL AND delivered_at IS NULL
-                   AND webhook_id IN (SELECT id FROM webhooks WHERE user_id = ?2 AND deleted_at IS NULL)",
-                [delivery, user, now],
+                &format!(
+                    "UPDATE webhook_deliveries SET next_at = ?3, attempts = 0
+                     WHERE id = ?1 AND next_at IS NULL AND delivered_at IS NULL
+                       AND webhook_id IN (SELECT id FROM webhooks WHERE {} AND deleted_at IS NULL)",
+                    had_by(user, "user_id", "?2")
+                ),
+                [delivery, user.id, now],
             )?;
             Ok(n == 1)
         })

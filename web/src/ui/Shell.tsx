@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import { Logo } from './parts';
 import { groupsFor, isAt, isLinks, type Place, SETTINGS } from './places';
 import { Profile } from './Profile';
+import { useMay } from './role';
 import { Search } from './Search';
 
 const LookButton = () => {
@@ -57,8 +58,10 @@ export function Shell({ path }: { path: string }) {
   const { narrow, set } = useDevice();
   const account = useQuery(methods.getAccount).data;
   const reported = Number(account?.waitingReports ?? 0);
-  const groups = groupsFor(account?.isAdmin);
-  const tabs = [...groupsFor().flatMap((g) => g.places), SETTINGS];
+  const may = useMay();
+  const groups = groupsFor(may);
+  // There is no room for the server's pages here; the profile menu has them.
+  const tabs = [...groups.flatMap((g) => g.places).filter((p) => p.may !== 'administer'), SETTINGS];
   return (
     <AppShell
       layout="alt"
@@ -72,7 +75,7 @@ export function Shell({ path }: { path: string }) {
           <Logo to="/app" />
         </div>
         <div className="sm:mr-auto">
-          <Search isAdmin={account?.isAdmin} />
+          <Search />
         </div>
         <LookButton />
         <Profile account={account} waiting={reported} />
@@ -121,7 +124,7 @@ export function Shell({ path }: { path: string }) {
               <span>
                 <strong>You’re offline.</strong>{' '}
                 {isLinks(path) && path.length < 6
-                  ? 'This is the list from your last visit. Links you add now are created when you reconnect.'
+                  ? `This is the list from your last visit.${may.edit ? ' Links you add now are created when you reconnect.' : ''}`
                   : 'This is what your last visit showed. Changes need a connection.'}
               </span>
             </p>

@@ -10,6 +10,7 @@ pub mod password;
 pub mod ports;
 mod safety;
 mod server;
+mod users;
 
 use std::sync::{Arc, Mutex};
 
@@ -23,6 +24,7 @@ pub use hooks::*;
 pub use links::*;
 pub use safety::*;
 pub use server::*;
+pub use users::*;
 
 use crate::domain::Site;
 use ports::{ClickStats, Disk, Dns, RouteCache, Safety, Store};

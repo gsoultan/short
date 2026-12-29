@@ -9,11 +9,12 @@ import { bare, plural } from '../lib/format';
 import { Icon } from './icons';
 import { Name } from './parts';
 import { groupsFor, SETTINGS } from './places';
+import { useMay } from './role';
 
 const KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
 
 /** Finds links and pages from anywhere in the app. */
-export function Search({ isAdmin }: { isAdmin?: boolean }) {
+export function Search() {
   const [open, { open: show, close }] = useDisclosure();
   // Works while typing in a field too.
   useHotkeys([['mod+K', show]], []);
@@ -42,13 +43,13 @@ export function Search({ isAdmin }: { isAdmin?: boolean }) {
         attributes={{ content: { 'aria-label': 'Search' } }}
         transitionProps={{ transition: 'fade', duration: 120 }}
       >
-        <Finder isAdmin={isAdmin} close={close} />
+        <Finder close={close} />
       </Modal>
     </>
   );
 }
 
-function Finder({ isAdmin, close }: { isAdmin?: boolean; close: () => void }) {
+function Finder({ close }: { close: () => void }) {
   const navigate = useNavigate();
   const [typed, setTyped] = useState('');
   const [query] = useDebouncedValue(typed.trim(), 200);
@@ -61,7 +62,7 @@ function Finder({ isAdmin, close }: { isAdmin?: boolean; close: () => void }) {
   );
   const found = links.data?.links ?? [];
   const word = typed.trim().toLowerCase();
-  const pages = [...groupsFor(isAdmin).flatMap((g) => g.places), SETTINGS].filter((p) => p.name.toLowerCase().includes(word));
+  const pages = [...groupsFor(useMay()).flatMap((g) => g.places), SETTINGS].filter((p) => p.name.toLowerCase().includes(word));
 
   const go = (to: string) => {
     close();

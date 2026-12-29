@@ -13,6 +13,7 @@ import { Icon } from '../ui/icons';
 import { LinkForm } from '../ui/LinkForm';
 import { Await, Figure, Figures, Heading, Name, Page, Pill, type Tone } from '../ui/parts';
 import { QrModal, type QrOf } from '../ui/Qr';
+import { useMay } from '../ui/role';
 import { copy } from '../ui/tell';
 
 const route = getRouteApi('/app/in/app');
@@ -94,6 +95,7 @@ export function Links() {
     setTyped(asked);
   }, [search.q]);
 
+  const may = useMay();
   const [made, setMade] = useState<Link>();
   const [qr, setQr] = useState<QrOf>();
   const site = useQuery(methods.getSite, {}, { staleTime: Number.POSITIVE_INFINITY });
@@ -126,9 +128,11 @@ export function Links() {
           <Icon name="qr" />
         </ActionIcon>
       )}
-      <ActionIcon onClick={() => change({ edit: String(l.id) })} aria-label={`Edit ${name(l)}`}>
-        <Icon name="edit" />
-      </ActionIcon>
+      {may.edit && (
+        <ActionIcon onClick={() => change({ edit: String(l.id) })} aria-label={`Edit ${name(l)}`}>
+          <Icon name="edit" />
+        </ActionIcon>
+      )}
     </>
   );
 
@@ -136,11 +140,11 @@ export function Links() {
     <Page>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Heading title="Links" />
-        <Button component={To} to="/app/import" variant="default" leftSection={<Icon name="upload" size={18} />}>
-          Import or export
+        <Button component={To} to="/app/import" variant="default" leftSection={<Icon name={may.edit ? 'upload' : 'download'} size={18} />}>
+          {may.edit ? 'Import or export' : 'Export'}
         </Button>
       </div>
-      {site.data && <LinkForm key={site.data.host} main={site.data.host} onMade={setMade} />}
+      {may.edit && site.data && <LinkForm key={site.data.host} main={site.data.host} onMade={setMade} />}
       {made && (
         <Card
           component="section"
@@ -171,7 +175,9 @@ export function Links() {
             <Card className="items-center px-6! py-12! text-center">
               <p className="font-head text-xl font-semibold">Nothing here yet</p>
               <p className="mt-2 max-w-[480px] text-mut">
-                Paste a long link above and press Shorten. It shows up here with its clicks, and you can change where it goes at any time.
+                {may.edit
+                  ? 'Paste a long link above and press Shorten. It shows up here with its clicks, and you can change where it goes at any time.'
+                  : 'The links your team creates show up here with their clicks.'}
               </p>
             </Card>
           ) : (
@@ -321,7 +327,7 @@ export function Links() {
         }
       </Await>
       <EditLink
-        id={search.edit}
+        id={may.edit ? search.edit : undefined}
         known={rows.find((l) => String(l.id) === search.edit)}
         onClose={() => change({ edit: undefined })}
         onDeleted={(l) => made?.id === l.id && setMade(undefined)}

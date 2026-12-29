@@ -1,6 +1,6 @@
 use kakarot::Result;
 
-use super::{Core, field, hex, hmac, missing};
+use super::{Core, check_manages, field, hex, hmac, missing};
 use crate::domain::{
     CreateWebhook, CreatedWebhook, Delivery, User, Webhook, check_target, now, random_base62,
 };
@@ -24,16 +24,18 @@ const WAITS: [i64; 7] = [
 /// The account's webhooks.
 ///
 /// # Errors
-/// When the database fails.
+/// When the caller may not manage webhooks, or the database fails.
 pub fn list_hooks(core: &Core, user: &User) -> Result<Vec<Webhook>> {
-    core.store.hooks(user.id)
+    check_manages(user)?;
+    core.store.hooks(user)
 }
 
 /// Add a webhook.
 ///
 /// # Errors
-/// When the address cannot be used, or is already there.
+/// When the caller may not manage webhooks, or the address cannot be used, or is already there.
 pub fn create_hook(core: &Core, user: &User, input: &CreateWebhook) -> Result<CreatedWebhook> {
+    check_manages(user)?;
     if input.url.trim().is_empty() {
         return Err(field("url", "Enter the address of your server."));
     }
@@ -47,12 +49,17 @@ pub fn create_hook(core: &Core, user: &User, input: &CreateWebhook) -> Result<Cr
         }
         Err(e) => return Err(e),
     };
-    if core.store.hooks(user.id)?.len() >= MAX_HOOKS {
+    let taken = || field("url", "That address is already on the list.");
+    let all = core.store.hooks(user)?;
+    if all.iter().any(|h| h.url == url) {
+        return Err(taken());
+    }
+    if all.len() >= MAX_HOOKS {
         return Err(field("url", "You have 10 webhooks. Turn one off first."));
     }
     let secret = format!("whsec_{}", random_base62(32));
     let hook = core.store.insert_hook(user.id, &url, &secret, now())?;
-    let webhook = hook.ok_or_else(|| field("url", "That address is already on the list."))?;
+    let webhook = hook.ok_or_else(taken)?;
     Ok(CreatedWebhook {
         webhook: Some(webhook),
         secret,
@@ -62,9 +69,10 @@ pub fn create_hook(core: &Core, user: &User, input: &CreateWebhook) -> Result<Cr
 /// Turn a webhook off, or back on within a day.
 ///
 /// # Errors
-/// When there is no such webhook.
+/// When the caller may not manage webhooks, or there is no such webhook.
 pub fn set_hook_off(core: &Core, user: &User, id: i64, off: bool) -> Result<()> {
-    if core.store.set_hook_deleted(user.id, id, off.then(now))? {
+    check_manages(user)?;
+    if core.store.set_hook_deleted(user, id, off.then(now))? {
         return Ok(());
     }
     Err(missing("webhook"))
@@ -73,17 +81,19 @@ pub fn set_hook_off(core: &Core, user: &User, id: i64, off: bool) -> Result<()> 
 /// The account's last deliveries.
 ///
 /// # Errors
-/// When the database fails.
+/// When the caller may not manage webhooks, or the database fails.
 pub fn list_deliveries(core: &Core, user: &User) -> Result<Vec<Delivery>> {
-    core.store.deliveries(user.id)
+    check_manages(user)?;
+    core.store.deliveries(user)
 }
 
 /// Queue a test message.
 ///
 /// # Errors
-/// When there is no such webhook.
+/// When the caller may not manage webhooks, or there is no such webhook.
 pub fn test_hook(core: &Core, user: &User, id: i64) -> Result<()> {
-    if core.store.queue_test(user.id, id, now())? {
+    check_manages(user)?;
+    if core.store.queue_test(user, id, now())? {
         return Ok(());
     }
     Err(missing("webhook"))
@@ -92,9 +102,10 @@ pub fn test_hook(core: &Core, user: &User, id: i64) -> Result<()> {
 /// Queue a failed delivery again.
 ///
 /// # Errors
-/// When there is no such failed delivery.
+/// When the caller may not manage webhooks, or there is no such failed delivery.
 pub fn retry_delivery(core: &Core, user: &User, id: i64) -> Result<()> {
-    if core.store.requeue(user.id, id, now())? {
+    check_manages(user)?;
+    if core.store.requeue(user, id, now())? {
         return Ok(());
     }
     Err(missing("message"))

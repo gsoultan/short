@@ -11,6 +11,7 @@ import { bare, count, day, lastDay, plural } from '../lib/format';
 import { checkFile, skippedCsv, writeCsv } from '../lib/worker';
 import { Icon } from '../ui/icons';
 import { Back, Heading, Page } from '../ui/parts';
+import { useMay } from '../ui/role';
 import { tell } from '../ui/tell';
 
 /** The most the server takes at once. */
@@ -72,6 +73,7 @@ async function send(rows: Row[], onDone: (n: number) => void, isGone: () => bool
 
 export function Import() {
   const [step, setStep] = useState<Step>({ at: 'start' });
+  const may = useMay();
   const [only, setOnly] = useState(false);
   const site = useQuery(methods.getSite, {}, { staleTime: Number.POSITIVE_INFINITY });
   const domains = useQuery(methods.listDomains);
@@ -116,85 +118,87 @@ export function Import() {
     <Page>
       <div>
         <Back to="/app" />
-        <Heading title="Import and export" />
+        <Heading title={may.edit ? 'Import and export' : 'Export'} />
       </div>
-      <Card component="section" pb={24} className="gap-4">
-        <div>
-          <h2 className="text-base font-semibold">Import links from a CSV file</h2>
-          <p className="mt-1 max-w-[680px] text-mut">
-            Only a <Name>url</Name> column is needed. <Name>ending</Name>, <Name>domain</Name> and <Name>expires</Name> are optional.
-          </p>
-        </div>
-        {step.at === 'start' && (
-          <div
-            className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-edge px-5 py-9 text-center"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              void open(e.dataTransfer.files[0] ?? null);
-            }}
-          >
-            <FileButton accept=".csv,text/csv" onChange={open}>
-              {(props) => (
-                <Button {...props} h={48} leftSection={<Icon name="upload" />} disabled={!site.data || domains.isLoading}>
-                  Choose a CSV file
-                </Button>
-              )}
-            </FileButton>
-            <button
-              type="button"
-              className="min-h-11 font-semibold underline"
-              onClick={() => open(new File([SAMPLE], 'campaign-links.csv'))}
-            >
-              Try it with a sample file
-            </button>
-            {step.problem && (
-              <p role="alert" className="font-semibold text-bad">
-                {step.problem}
-              </p>
-            )}
-          </div>
-        )}
-        {step.at === 'check' && <Check {...step} only={only} setOnly={setOnly} again={again} run={() => run(step.sheet)} />}
-        {step.at === 'run' && (
-          <div className="flex flex-col gap-2.5 py-3">
-            <strong aria-live="polite">
-              Importing {count(step.done)} of {plural(step.all, 'link')}
-            </strong>
-            <Progress value={(step.done / step.all) * 100} size={10} color="var(--bar)" aria-label="Import progress" />
-            <p className="text-mut">Keep this page open until it’s done.</p>
-          </div>
-        )}
-        {step.at === 'done' && (
-          <div className="flex flex-col gap-3.5">
-            <p role="status" className={`flex items-center gap-2.5 font-semibold ${step.stopped ? 'text-bad' : 'text-good'}`}>
-              <Icon name={step.stopped ? 'close' : 'check'} />
-              {plural(step.made, 'link')} imported{step.bad.length > 0 && `, ${count(step.bad.length)} skipped`}
+      {may.edit && (
+        <Card component="section" pb={24} className="gap-4">
+          <div>
+            <h2 className="text-base font-semibold">Import links from a CSV file</h2>
+            <p className="mt-1 max-w-[680px] text-mut">
+              Only a <Name>url</Name> column is needed. <Name>ending</Name>, <Name>domain</Name> and <Name>expires</Name> are optional.
             </p>
-            {step.stopped && <p>{step.stopped} Download the skipped rows and import that file to go on.</p>}
-            <div className="flex flex-wrap gap-2.5">
-              <Button component={To} to="/app">
-                See your links
-              </Button>
-              {step.bad.length > 0 && (
-                <Button
-                  variant="default"
-                  leftSection={<Icon name="download" />}
-                  onClick={async () => {
-                    download('skipped-rows.csv', 'text/csv', await skippedCsv(step.sheet, step.bad));
-                    tell('Downloaded skipped-rows.csv');
-                  }}
-                >
-                  Download the skipped rows
-                </Button>
-              )}
-              <Button variant="default" onClick={again}>
-                Import another file
-              </Button>
-            </div>
           </div>
-        )}
-      </Card>
+          {step.at === 'start' && (
+            <div
+              className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-edge px-5 py-9 text-center"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                void open(e.dataTransfer.files[0] ?? null);
+              }}
+            >
+              <FileButton accept=".csv,text/csv" onChange={open}>
+                {(props) => (
+                  <Button {...props} h={48} leftSection={<Icon name="upload" />} disabled={!site.data || domains.isLoading}>
+                    Choose a CSV file
+                  </Button>
+                )}
+              </FileButton>
+              <button
+                type="button"
+                className="min-h-11 font-semibold underline"
+                onClick={() => open(new File([SAMPLE], 'campaign-links.csv'))}
+              >
+                Try it with a sample file
+              </button>
+              {step.problem && (
+                <p role="alert" className="font-semibold text-bad">
+                  {step.problem}
+                </p>
+              )}
+            </div>
+          )}
+          {step.at === 'check' && <Check {...step} only={only} setOnly={setOnly} again={again} run={() => run(step.sheet)} />}
+          {step.at === 'run' && (
+            <div className="flex flex-col gap-2.5 py-3">
+              <strong aria-live="polite">
+                Importing {count(step.done)} of {plural(step.all, 'link')}
+              </strong>
+              <Progress value={(step.done / step.all) * 100} size={10} color="var(--bar)" aria-label="Import progress" />
+              <p className="text-mut">Keep this page open until it’s done.</p>
+            </div>
+          )}
+          {step.at === 'done' && (
+            <div className="flex flex-col gap-3.5">
+              <p role="status" className={`flex items-center gap-2.5 font-semibold ${step.stopped ? 'text-bad' : 'text-good'}`}>
+                <Icon name={step.stopped ? 'close' : 'check'} />
+                {plural(step.made, 'link')} imported{step.bad.length > 0 && `, ${count(step.bad.length)} skipped`}
+              </p>
+              {step.stopped && <p>{step.stopped} Download the skipped rows and import that file to go on.</p>}
+              <div className="flex flex-wrap gap-2.5">
+                <Button component={To} to="/app">
+                  See your links
+                </Button>
+                {step.bad.length > 0 && (
+                  <Button
+                    variant="default"
+                    leftSection={<Icon name="download" />}
+                    onClick={async () => {
+                      download('skipped-rows.csv', 'text/csv', await skippedCsv(step.sheet, step.bad));
+                      tell('Downloaded skipped-rows.csv');
+                    }}
+                  >
+                    Download the skipped rows
+                  </Button>
+                )}
+                <Button variant="default" onClick={again}>
+                  Import another file
+                </Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
       <Export />
     </Page>
   );
@@ -261,6 +265,7 @@ function Check({
 }
 
 function Export() {
+  const may = useMay();
   const [which, setWhich] = useState('all');
   const overview = useQuery(methods.getOverview);
   const total = overview.data?.links;
@@ -279,9 +284,9 @@ function Export() {
   return (
     <Card component="section" pb={24} className="gap-3.5">
       <div>
-        <h2 className="text-base font-semibold">Export your links</h2>
+        <h2 className="text-base font-semibold">Export {may.shares ? 'the team’s' : 'your'} links</h2>
         <p className="mt-1 text-mut">
-          A CSV file with each link, where it goes, its end date and its clicks. You can import it again later. Passwords and country,
+          A CSV file with each link, where it goes, its end date and its clicks. It can be imported again later. Passwords and country,
           device and split rules aren’t in it.
         </p>
       </div>

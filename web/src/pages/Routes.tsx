@@ -10,6 +10,7 @@ import { bare } from '../lib/format';
 import { fieldOf, outcome, type Plan, planOf, planProblems, shareOf, targetsOf } from '../lib/routes';
 import { Icon } from '../ui/icons';
 import { Await, Back, Page } from '../ui/parts';
+import { For } from '../ui/role';
 import { tell } from '../ui/tell';
 
 const route = getRouteApi('/app/in/app/links/$id/routes');
@@ -23,7 +24,13 @@ const DEVICES = [
 const ANY = 'any';
 const FADES = [1, 0.55, 0.3, 0.18];
 
-export function Routes() {
+export const Routes = () => (
+  <For may="edit">
+    <RoutesPage />
+  </For>
+);
+
+function RoutesPage() {
   const { id } = route.useParams();
   const link = useQuery(methods.getLink, { id: BigInt(id) });
   return (

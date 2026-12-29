@@ -7,11 +7,18 @@ import type { Delivery, Webhook } from '../gen/short_pb';
 import { bare, count, relative, time } from '../lib/format';
 import { Icon } from '../ui/icons';
 import { Await, Heading, Page, Pill, Rows, Secret, type Tone } from '../ui/parts';
+import { For } from '../ui/role';
 import { tell } from '../ui/tell';
 
 const reload = () => refresh(methods.listWebhooks, methods.listDeliveries);
 
-export function Webhooks() {
+export const Webhooks = () => (
+  <For may="connect">
+    <WebhooksPage />
+  </For>
+);
+
+function WebhooksPage() {
   const [secret, setSecret] = useState<{ value: string; of: bigint }>();
   const hooks = useQuery(methods.listWebhooks, {}, { refetchInterval: 30_000 });
   const sent = useQuery(methods.listDeliveries, {}, {

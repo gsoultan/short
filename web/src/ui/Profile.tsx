@@ -4,11 +4,13 @@ import type { Account } from '../gen/short_pb';
 import { plural } from '../lib/format';
 import { useLeave, useWaiting } from '../queue';
 import { Icon } from './icons';
-import { GROUPS, SETTINGS } from './places';
+import { groupsFor, SETTINGS } from './places';
+import { roleName, useMay } from './role';
 
 /** Who is signed in, and what belongs to them. */
 export function Profile({ account, waiting }: { account?: Account; waiting: number }) {
   const leave = useLeave();
+  const server = groupsFor(useMay()).flatMap((g) => g.places).filter((p) => p.may === 'administer');
   const unsent = useWaiting().length;
   const initial = account?.email[0]?.toUpperCase();
   return (
@@ -36,20 +38,17 @@ export function Profile({ account, waiting }: { account?: Account; waiting: numb
             <div className="truncate font-semibold" title={account?.email}>
               {account?.email}
             </div>
-            <div className="text-sm text-mut">{account?.isAdmin ? 'Admin' : 'Member'}</div>
+            <div className="text-sm text-mut">{roleName(account?.role ?? '')}</div>
           </div>
         </div>
         <Menu.Divider />
         {/* The tabs of a phone have no room for these. */}
-        {account?.isAdmin &&
-          GROUPS.filter((g) => g.admin)
-            .flatMap((g) => g.places)
-            .map((p) => (
-              <Menu.Item key={p.to} component={To} to={p.to} hiddenFrom="sm" leftSection={<Icon name={p.icon} size={18} />}>
-                {p.name}
-                {p.to === '/app/safety' && waiting > 0 && ` (${waiting} reported)`}
-              </Menu.Item>
-            ))}
+        {server.map((p) => (
+          <Menu.Item key={p.to} component={To} to={p.to} hiddenFrom="sm" leftSection={<Icon name={p.icon} size={18} />}>
+            {p.name}
+            {p.to === '/app/safety' && waiting > 0 && ` (${waiting} reported)`}
+          </Menu.Item>
+        ))}
         <Menu.Item component={To} to={SETTINGS.to} leftSection={<Icon name={SETTINGS.icon} size={18} />}>
           {SETTINGS.name}
         </Menu.Item>
