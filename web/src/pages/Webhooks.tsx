@@ -1,4 +1,4 @@
-import { Button, TextInput } from '@mantine/core';
+import { Button, Card, TextInput } from '@mantine/core';
 import { useQuery } from '@connectrpc/connect-query';
 import { useState } from 'react';
 import { api, methods, refresh, useAction } from '../api';
@@ -33,7 +33,7 @@ export function Webhooks() {
       <Heading title="Webhooks">
         Your server gets a message when one of your links reaches 100, 1,000, 10,000 or 100,000 clicks.
       </Heading>
-      <form {...props} className="max-w-[640px]" aria-label="Add a webhook">
+      <Card component="form" {...props} aria-label="Add a webhook">
         <form.Field name="url">
           {(f) => (
             <TextInput
@@ -47,7 +47,7 @@ export function Webhooks() {
                   <div className="min-w-0 flex-[999_1_240px]">{input}</div>
                   <form.Subscribe selector={(s) => s.isSubmitting}>
                     {(busy) => (
-                      <Button type="submit" h={48} className="flex-auto" loading={busy}>
+                      <Button type="submit" h={44} className="flex-auto" loading={busy}>
                         Add webhook
                       </Button>
                     )}
@@ -57,7 +57,7 @@ export function Webhooks() {
             />
           )}
         </form.Field>
-      </form>
+      </Card>
       {secret && (
         <Secret value={secret.value} name="signing secret" onHide={() => setSecret(undefined)}>
           <strong>Copy this signing secret now.</strong> Your server uses it to check that a message came from here.
@@ -75,7 +75,7 @@ export function Webhooks() {
         }
       </Await>
       <section className="flex flex-col gap-3 pt-3">
-        <h2 className="font-head text-xl font-bold">Sent messages</h2>
+        <h2 className="text-base font-semibold">Sent messages</h2>
         <Await query={sent}>
           {({ deliveries }) =>
             deliveries.length ? (

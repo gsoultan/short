@@ -9,7 +9,7 @@ import type { Link, Share, Stats } from '../gen/short_pb';
 import { countryName } from '../lib/countries';
 import { bare, count, percent, plural, utcDay } from '../lib/format';
 import { Icon } from '../ui/icons';
-import { Await, Back, Figure, Page } from '../ui/parts';
+import { Await, Back, Figure, Figures, Name, Page } from '../ui/parts';
 import { copy } from '../ui/tell';
 
 const route = getRouteApi('/app/in/app/links/$id');
@@ -29,11 +29,13 @@ export function Clicks() {
       <Await query={link}>
         {(l) => (
           <>
-            <div className="-mt-2 flex flex-col items-start gap-3">
-              <h1 className="code text-[clamp(24px,3vw,30px)] leading-[1.3]">
-                {l.host}/{l.code}
-              </h1>
-              <p className="text-[15px] [overflow-wrap:anywhere] text-mut">{bare(l.url)}</p>
+            <div className="-mt-3 flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+              <div className="min-w-0 flex-[1_1_360px]">
+                <h1 className="text-[clamp(22px,3vw,26px)] leading-[1.3] tracking-[-0.01em]">
+                  <Name of={l} />
+                </h1>
+                <p className="mt-1 text-[15px] [overflow-wrap:anywhere] text-mut">{bare(l.url)}</p>
+              </div>
               <div className="flex flex-wrap gap-2.5">
                 <Button variant="ink" leftSection={<Icon name="copy" />} onClick={() => copy(l.shortUrl, `${l.host}/${l.code}`)}>
                   Copy
@@ -52,7 +54,7 @@ export function Clicks() {
                 </Button>
               </div>
             </div>
-            <div className="flex flex-wrap justify-end gap-2.5">
+            <div className="flex flex-wrap gap-2.5 sm:justify-end">
               <SegmentedControl
                 aria-label="Period"
                 value={days}
@@ -85,11 +87,11 @@ function Numbers({ link, stats, table, knowsCountries }: { link: Link; stats: St
   const top = stats.countries.find((c) => c.name);
   return (
     <>
-      <div aria-live="polite" className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3">
+      <Figures live>
         <Figure label="Clicks">{count(stats.clicks)}</Figure>
         <Figure label="Visitors">{count(stats.visitors)}</Figure>
         <Figure label="Top country">{top ? countryName(top.name) : knowsCountries ? 'None yet' : 'Not known'}</Figure>
-      </div>
+      </Figures>
       <Card component="section" aria-label="Clicks by day">
         {table ? (
           <div className="h-[290px] overflow-y-auto" tabIndex={0} role="group" aria-label="Clicks by day">
@@ -128,7 +130,7 @@ function Numbers({ link, stats, table, knowsCountries }: { link: Link; stats: St
                 strokeDasharray="0"
                 maxBarWidth={32}
                 valueFormatter={count}
-                barProps={{ radius: [4, 4, 0, 0], isAnimationActive: false }}
+                barProps={{ radius: [6, 6, 0, 0], isAnimationActive: false }}
                 yAxisProps={{ allowDecimals: false, width: 48 }}
                 xAxisProps={{ minTickGap: 32 }}
                 styles={{ root: { '--chart-grid-color': 'var(--line)', '--chart-text-color': 'var(--mut)' } as object }}
@@ -166,7 +168,7 @@ function Shares({ title, list, name, empty = 'No clicks in this period.' }: { ti
   const max = Math.max(...top.map((s) => s.clicks), 1);
   return (
     <Card component="section" pb={24}>
-      <h2 className="mb-3 font-head text-lg font-bold">{title}</h2>
+      <h2 className="mb-3 text-base font-semibold">{title}</h2>
       {top.length ? (
         <ul className="flex flex-col gap-3">
           {top.map((s) => (
@@ -217,7 +219,7 @@ function Landed({ link, stats }: { link: Link; stats: Stats }) {
   const max = Math.max(...rows.map((r) => r.clicks), 1);
   return (
     <Card component="section" pb={8}>
-      <h2 className="font-head text-lg font-bold">Where people landed</h2>
+      <h2 className="text-base font-semibold">Where people landed</h2>
       <ul className="divide-y divide-line">
         {rows.map((r) => (
           <li key={String(r.id)} className="flex flex-wrap items-center gap-x-5 gap-y-1 py-3.5">

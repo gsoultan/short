@@ -3,25 +3,25 @@ import { useQuery } from '@connectrpc/connect-query';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link as To } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
-import { api, forget, keepOffline, methods, refresh, useAction } from '../api';
+import { api, keepOffline, methods, refresh, useAction } from '../api';
 import { type Look, useDevice, useLook } from '../device';
 import { text, useFields } from '../form';
 import { newPasswordProblem } from '../lib/check';
 import { KEEP, plural, size } from '../lib/format';
-import { dropMine, useWaiting } from '../queue';
+import { useLeave, useWaiting } from '../queue';
 import { Await, Heading, Page } from '../ui/parts';
 import { tell } from '../ui/tell';
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <Card component="section" pt={18} pb={4}>
-    <h2 className="mb-3.5 font-head text-lg font-bold">{title}</h2>
+    <h2 className="mb-3.5 text-base font-semibold">{title}</h2>
     {children}
   </Card>
 );
 
 const Row = ({ name, about, children }: { name: string; about: ReactNode; children?: ReactNode }) => (
   <div className="flex flex-wrap items-center justify-between gap-x-10 gap-y-3 border-t border-line py-[18px]">
-    <div className="max-w-[560px] flex-[1_1_300px]">
+    <div className="max-w-[560px] flex-[1_1_180px]">
       <div className="font-semibold">{name}</div>
       <div className="text-[15px] text-mut">{about}</div>
     </div>
@@ -124,13 +124,7 @@ export function Settings() {
     await refresh(methods.getAccount);
     tell(`Keeping clicks for ${KEEP.find((p) => p.value === days)?.label}`);
   });
-  const leave = useAction(async () => {
-    await api.signOut({});
-    await dropMine();
-    await forget();
-    // A full load, so nothing of this account stays in memory.
-    location.assign('/');
-  });
+  const leave = useLeave();
   const install = useAction(async () => {
     // The offer can be used once.
     const choice = await installer?.prompt();

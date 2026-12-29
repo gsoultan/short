@@ -27,7 +27,7 @@ const Part = ({ name, about, children }: { name: string; about: string; children
 );
 
 const Database = ({ server }: { server: ServerInfo }) => (
-  <div className="overflow-clip rounded-[10px] border border-line">
+  <div className="overflow-clip rounded-xl border border-line">
     <div className="bg-soft px-4 py-3.5">
       <div className="text-[15px] text-mut">Folder</div>
       <div className="code">{server.folder}</div>
@@ -165,7 +165,7 @@ export function Setup() {
                 />
               )}
             </form.Field>
-            <div className="flex flex-col gap-1.5 rounded-[10px] bg-soft px-4 py-3.5 text-[15px]">
+            <div className="flex flex-col gap-1.5 rounded-xl bg-soft px-4 py-3.5 text-[15px]">
               <span className="font-semibold">Where to find it</span>
               <code className="code text-sm">journalctl -u short</code>
               <code className="code text-sm">docker logs short</code>
@@ -235,11 +235,11 @@ export function Setup() {
           {(busy) => (
             <div className="flex gap-3">
               {at > 1 && (
-                <Button variant="default" h={52} disabled={busy} onClick={() => go(STEPS[at - 1] ?? 'admin')}>
+                <Button variant="default" h={48} disabled={busy} onClick={() => go(STEPS[at - 1] ?? 'admin')}>
                   Back
                 </Button>
               )}
-              <Button type="submit" h={52} className="flex-1" loading={busy}>
+              <Button type="submit" h={48} className="flex-1" loading={busy}>
                 {step === 'access' ? 'Finish setup' : 'Continue'}
               </Button>
             </div>

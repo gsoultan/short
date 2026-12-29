@@ -15,7 +15,7 @@ const hostOf = (url: string) => new URL(url).hostname;
 const Section = ({ title, about, children }: { title: string; about?: ReactNode; children: ReactNode }) => (
   <section aria-label={title} className="mt-3 flex flex-col gap-3.5">
     <div>
-      <h2 className="font-head text-lg font-bold">{title}</h2>
+      <h2 className="text-base font-semibold">{title}</h2>
       {about && <p className="max-w-[640px] text-[15px] text-mut">{about}</p>}
     </div>
     {children}
@@ -55,7 +55,7 @@ export function Safety() {
               )}
             </Section>
             <Section title="Find a link" about="Block any link of this server, whoever made it.">
-              <form {...find.props} className="max-w-[640px]" aria-label="Find a link">
+              <Card component="form" {...find.props} aria-label="Find a link">
                 <find.form.Field name="shortUrl">
                   {(f) => (
                     <TextInput
@@ -68,7 +68,7 @@ export function Safety() {
                           <div className="min-w-0 flex-[999_1_220px]">{input}</div>
                           <find.form.Subscribe selector={(s) => s.isSubmitting}>
                             {(busy) => (
-                              <Button type="submit" h={48} className="flex-auto" loading={busy}>
+                              <Button type="submit" h={44} className="flex-auto" loading={busy}>
                                 Find
                               </Button>
                             )}
@@ -78,7 +78,7 @@ export function Safety() {
                     />
                   )}
                 </find.form.Field>
-              </form>
+              </Card>
               {found && (
                 <Rows label="Found link">
                   <Reviewed of={found} changed={() => setFound(undefined)} />
@@ -220,7 +220,7 @@ function Sites({ sites }: { sites: SiteRule[] }) {
   });
   return (
     <Section title="Sites" about="Your rules win over the lists, and count for every name below a site. Allow one that a list blocks by mistake.">
-      <form {...props} className="flex max-w-[640px] flex-col gap-3" aria-label="Add a rule for a site">
+      <Card component="form" {...props} className="gap-3" aria-label="Add a rule for a site">
         <form.Field name="host">
           {(f) => <TextInput {...text(f)} label="Site" placeholder="example.com" autoComplete="off" autoCapitalize="none" />}
         </form.Field>
@@ -242,7 +242,7 @@ function Sites({ sites }: { sites: SiteRule[] }) {
             )}
           </form.Subscribe>
         </div>
-      </form>
+      </Card>
       {sites.length > 0 && (
         <Rows label="Sites">
           {sites.map((s) => (

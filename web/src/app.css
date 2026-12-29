@@ -6,38 +6,41 @@
 
 /* The design's colors. Mantine and Tailwind both read them from here. */
 :root {
-  --bg: #fafaf9;
+  --bg: #f8f8f9;
   --panel: #ffffff;
-  --soft: #f5f5f4;
-  --line: #e4e2de;
-  --edge: #c9c7c3;
-  --ink: #18181b;
-  --mut: #52525b;
+  --soft: #f3f3f5;
+  --thumb: #ffffff;
+  --line: #ededf0;
+  --edge: #dfdfe4;
+  --ink: #1b1b1f;
+  --mut: #5e5e69;
   --pri: #c2410c;
   --on: #ffffff;
-  --bar: #c2410c;
-  --tint: #ffedd5;
+  --bar: #e4602a;
+  --tint: #fff0e6;
   --tintink: #9a3412;
   --bad: #991b1b;
-  --badbg: #fee2e2;
+  --badbg: #fdeaea;
   --warn: #1e40af;
-  --warnbg: #dbeafe;
+  --warnbg: #e6effe;
   --good: #166534;
-  --goodbg: #dcfce7;
+  --goodbg: #e3f8ea;
+  --lift: 0 1px 2px rgb(24 24 32 / 0.04), 0 2px 8px rgb(24 24 32 / 0.03);
 }
 
 :root[data-mantine-color-scheme="dark"] {
-  --bg: #18181b;
-  --panel: #232326;
-  --soft: #2e2e32;
-  --line: #3a3a3f;
-  --edge: #5f5f68;
-  --ink: #fafaf9;
-  --mut: #b8b8c0;
+  --bg: #131316;
+  --panel: #1c1c20;
+  --soft: #27272c;
+  --thumb: #3d3d45;
+  --line: #2a2a30;
+  --edge: #3d3d45;
+  --ink: #f4f4f6;
+  --mut: #a9a9b4;
   --pri: #fb923c;
   --on: #18181b;
   --bar: #f97316;
-  --tint: #43281a;
+  --tint: #38241a;
   --tintink: #fdba74;
   --bad: #fca5a5;
   --badbg: #4a2023;
@@ -45,6 +48,7 @@
   --warnbg: #1f3056;
   --good: #86efac;
   --goodbg: #173a24;
+  --lift: none;
 }
 
 @theme inline {
@@ -65,6 +69,7 @@
   --color-warnbg: var(--warnbg);
   --color-good: var(--good);
   --color-goodbg: var(--goodbg);
+  --shadow-lift: var(--lift);
   --font-sans: "Inter", system-ui, sans-serif;
   --font-head: "Space Grotesk", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
@@ -72,8 +77,17 @@
 }
 
 @layer base {
+  /* Phones zoom in on fields with smaller text than this. */
+  :root {
+    --text: 16px;
+  }
+  @media (width >= 45.0625rem) {
+    :root {
+      --text: 15px;
+    }
+  }
   body {
-    font-size: 16px;
+    font-size: var(--text);
     line-height: 1.5;
   }
   :focus-visible {
@@ -87,8 +101,11 @@
 
 @layer components {
   .mantine-SegmentedControl-label[data-active] {
-    color: var(--tintink);
+    color: var(--ink);
     font-weight: 600;
+  }
+  .mantine-Input-input:not([data-error]):hover:not(:focus, :disabled) {
+    border-color: color-mix(in srgb, var(--edge), var(--ink) 18%);
   }
   /* Off and disabled, a switch would vanish into a dark card. */
   .mantine-Switch-input:disabled ~ .mantine-Switch-track {
@@ -99,5 +116,13 @@
     font-family: var(--font-mono);
     font-weight: 500;
     overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
   }
 }

@@ -2,7 +2,7 @@ import { useQuery } from '@connectrpc/connect-query';
 import { del, get, set } from 'idb-keyval';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { api, explain, isRefusal, isSignedOut, me, methods, refreshLinks } from './api';
+import { api, explain, forget, isRefusal, isSignedOut, me, methods, refreshLinks, useAction } from './api';
 import { newId } from './lib/browser';
 import { plural } from './lib/format';
 import { tell } from './ui/tell';
@@ -57,10 +57,20 @@ export const add = (link: Omit<Waiting, 'id' | 'owner' | 'createdAt'>) => {
   return change((all) => [waiting, ...all]);
 };
 export const drop = (id: string) => change((all) => all.filter((l) => l.id !== id));
-export const dropMine = () => {
+const dropMine = () => {
   const owner = me();
   return change((all) => all.filter((l) => l.owner !== owner));
 };
+
+/** Sign out, and leave nothing of the account on this device. */
+export const useLeave = () =>
+  useAction(async () => {
+    await api.signOut({});
+    await dropMine();
+    await forget();
+    // A full load, so nothing of this account stays in memory.
+    location.assign('/');
+  });
 
 /** The waiting links of the signed-in account. */
 export function useWaiting(): Waiting[] {

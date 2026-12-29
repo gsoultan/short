@@ -70,15 +70,16 @@ type AnyForm = Pick<
   'setErrorMap'
 >;
 
-/** What a text input needs from its field. */
+/**
+ * What a text input needs from its field. Leaving it is not passed on: that
+ * would hide its problem and move what is about to be clicked.
+ */
 export const text = (f: {
   state: { value: string; meta: { errors: unknown[] } };
   handleChange: (v: string) => void;
-  handleBlur: () => void;
 }) => ({
   value: f.state.value,
   error: problem(f),
-  onBlur: f.handleBlur,
   onChange: (e: { currentTarget: { value: string } }) => f.handleChange(e.currentTarget.value),
 });
 

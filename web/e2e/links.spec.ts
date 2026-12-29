@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, pick, said, test } from './test';
+import { barriers, expect, pick, said, test } from './test';
 
 test('the front page leads to signing in, and shortens nothing itself', async ({ page }) => {
   await page.goto('/');
@@ -104,6 +104,52 @@ test('find links, and see more of them', async ({ app, call }) => {
   await expect(app.getByText('No links match.')).toBeVisible();
   await app.getByRole('button', { name: 'Show all links' }).click();
   await expect(rows).toHaveCount(61);
+});
+
+test('the search in the header finds links and pages', async ({ app, call }) => {
+  const links = Array.from({ length: 9 }, (_, i) => ({ url: `https://example.com/page-${i}`, alias: `seek-${i}` }));
+  await call('ImportLinks', { links });
+  await call('ShortenLink', { url: 'https://example.com/other', alias: 'other-one' });
+  await app.goto('/app/settings');
+  await expect(app.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  const search = app.getByRole('dialog', { name: 'Search' });
+  const type = async (text: string) => {
+    await expect(search.getByRole('combobox')).toBeFocused();
+    await app.keyboard.type(text);
+  };
+  const option = (name: string | RegExp) => search.getByRole('option', { name });
+  await app.keyboard.press('Control+k');
+  await type('other-one');
+  await expect(option(/seek/)).toHaveCount(0);
+  await expect(option(/other-one/)).toBeVisible();
+  await app.waitForTimeout(300);
+  expect(await barriers(app)).toEqual([]);
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('Enter');
+  await expect(app.getByRole('heading', { name: /other-one$/ })).toBeVisible();
+  await expect(search).toHaveCount(0);
+
+  await app.getByRole('button', { name: 'Search links and pages' }).click();
+  await type('nothing-like-it');
+  await expect(search.getByText('No link or page matches')).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);
+  await app.getByRole('button', { name: 'Search links and pages' }).click();
+  await type('webh');
+  await option('Webhooks').click();
+  await expect(app.getByRole('heading', { name: 'Webhooks' })).toBeVisible();
+
+  // More than fit are shown in the list, also when it is open already.
+  await app.goto('/app');
+  await expect(app.getByRole('row')).toHaveCount(11);
+  await app.keyboard.press('Control+k');
+  await type('seek');
+  await option(/See every link/).click();
+  await expect(app.getByRole('row')).toHaveCount(10);
+  await expect(app.getByLabel('Search links')).toHaveValue('seek');
+  await app.getByLabel('Search links').fill('');
+  await expect(app.getByRole('row')).toHaveCount(11);
+  await expect(app).toHaveURL(/\/app$/);
 });
 
 test('rules, split and clicks', async ({ app, call, stack }) => {

@@ -115,6 +115,37 @@ test('change the password', async ({ app, call }) => {
   await call('SignIn', { email, password: 'battery staple' });
 });
 
+test('the menu at the side stays as narrow as it was left', async ({ app }) => {
+  const menu = app.getByRole('navigation', { name: 'Main' });
+  await expect(menu.getByText('For programs')).toBeVisible();
+  await app.getByRole('button', { name: 'Collapse menu' }).click();
+  await expect(menu.getByText('For programs')).toHaveCount(0);
+  await app.reload();
+  await expect(app.getByRole('button', { name: 'Expand menu' })).toBeVisible();
+  await menu.getByRole('link', { name: 'Domains' }).hover();
+  await expect(app.getByRole('tooltip', { name: 'Domains' })).toBeVisible();
+  await menu.getByRole('link', { name: 'Domains' }).click();
+  await expect(app.getByRole('heading', { name: 'Domains' })).toBeVisible();
+  expect(await barriers(app)).toEqual([]);
+  await app.getByRole('button', { name: 'Expand menu' }).click();
+  await expect(menu.getByText('For programs')).toBeVisible();
+});
+
+test('the profile menu says who is signed in, and signs out', async ({ app, call }) => {
+  const { email } = await call('GetAccount');
+  await app.getByRole('button', { name: 'Your account' }).click();
+  await expect(app.getByRole('menu')).toContainText(email);
+  await app.waitForTimeout(300);
+  expect(await barriers(app)).toEqual([]);
+  await app.getByRole('menuitem', { name: 'Settings' }).click();
+  await expect(app.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await app.getByRole('button', { name: 'Your account' }).click();
+  await app.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(app.getByRole('heading', { name: /Shorter links/ })).toBeVisible();
+  await app.goto('/app');
+  await expect(app).toHaveURL(/sign-in/);
+});
+
 test('a session that ended leads to signing in', async ({ app }) => {
   await app.waitForLoadState('networkidle');
   await app.context().clearCookies();

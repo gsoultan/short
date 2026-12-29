@@ -48,7 +48,7 @@ export function SignIn() {
         </form.Field>
         <form.Subscribe selector={(s) => s.isSubmitting}>
           {(busy) => (
-            <Button type="submit" h={52} loading={busy}>
+            <Button type="submit" h={48} loading={busy}>
               {title}
             </Button>
           )}

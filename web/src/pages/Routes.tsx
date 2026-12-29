@@ -60,16 +60,12 @@ function Editor({ link }: { link: Link }) {
 
   return (
     <form {...props} className="flex flex-col gap-5">
-      <h1 className="-mt-3 font-head text-[clamp(24px,3vw,30px)] leading-[1.3] font-bold">
-        Where{' '}
-        <span className="code">
-          {link.host}/{link.code}
-        </span>{' '}
-        goes
+      <h1 className="-mt-3 font-head text-[clamp(22px,3vw,26px)] leading-[1.3] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">
+        Where {link.host}/{link.code} goes
       </h1>
       <Card component="section" pb={24} className="gap-3.5">
         <div>
-          <h2 className="font-head text-lg font-bold">By country or device</h2>
+          <h2 className="text-base font-semibold">By country or device</h2>
           <p className="mt-1 text-mut">Checked from the top. The first one that fits is used.</p>
           {site.data && !site.data.knowsCountries && (
             <p className="mt-1 text-warn">
@@ -145,7 +141,7 @@ function Editor({ link }: { link: Link }) {
             return (
               <>
                 <div>
-                  <h2 className="font-head text-lg font-bold">Everyone else</h2>
+                  <h2 className="text-base font-semibold">Everyone else</h2>
                   <p className="mt-1 text-mut">
                     {many
                       ? 'Split by weight. Two addresses with the same weight get the same number of people.'
@@ -231,7 +227,7 @@ function Editor({ link }: { link: Link }) {
 
       <Card component="section" className="flex-row! flex-wrap items-center gap-x-6 gap-y-3">
         <div className="flex flex-[1_1_300px] flex-col gap-2.5">
-          <h2 className="font-head text-lg font-bold">Try it</h2>
+          <h2 className="text-base font-semibold">Try it</h2>
           <div className="flex flex-wrap gap-2.5">
             <Select
               aria-label="Visitor’s country"
@@ -266,12 +262,12 @@ function Editor({ link }: { link: Link }) {
       <div className="flex flex-wrap gap-2.5">
         <form.Subscribe selector={(s) => s.isSubmitting}>
           {(busy) => (
-            <Button type="submit" h={48} px={28} loading={busy}>
+            <Button type="submit" h={44} px={28} loading={busy}>
               Save changes
             </Button>
           )}
         </form.Subscribe>
-        <Button component={To} to="/app/links/$id" params={{ id } as never} variant="default" h={48}>
+        <Button component={To} to="/app/links/$id" params={{ id } as never} variant="default" h={44}>
           Cancel
         </Button>
       </div>

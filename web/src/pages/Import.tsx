@@ -120,7 +120,7 @@ export function Import() {
       </div>
       <Card component="section" pb={24} className="gap-4">
         <div>
-          <h2 className="font-head text-lg font-bold">Import links from a CSV file</h2>
+          <h2 className="text-base font-semibold">Import links from a CSV file</h2>
           <p className="mt-1 max-w-[680px] text-mut">
             Only a <Name>url</Name> column is needed. <Name>ending</Name>, <Name>domain</Name> and <Name>expires</Name> are optional.
           </p>
@@ -136,7 +136,7 @@ export function Import() {
           >
             <FileButton accept=".csv,text/csv" onChange={open}>
               {(props) => (
-                <Button {...props} h={52} leftSection={<Icon name="upload" />} disabled={!site.data || domains.isLoading}>
+                <Button {...props} h={48} leftSection={<Icon name="upload" />} disabled={!site.data || domains.isLoading}>
                   Choose a CSV file
                 </Button>
               )}
@@ -251,7 +251,7 @@ function Check({
       </ul>
       {rows.length > SHOWN && <p className="text-mut">These are the first {SHOWN} rows. All of them are imported.</p>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-        <Button h={48} disabled={!good} onClick={run}>
+        <Button h={44} disabled={!good} onClick={run}>
           Import {plural(good, 'link')}
         </Button>
         {bad.length > 0 && <span className="text-mut">The rest are skipped. You can download them and fix them.</span>}
@@ -279,7 +279,7 @@ function Export() {
   return (
     <Card component="section" pb={24} className="gap-3.5">
       <div>
-        <h2 className="font-head text-lg font-bold">Export your links</h2>
+        <h2 className="text-base font-semibold">Export your links</h2>
         <p className="mt-1 text-mut">
           A CSV file with each link, where it goes, its end date and its clicks. You can import it again later. Passwords and country,
           device and split rules aren’t in it.
@@ -298,7 +298,7 @@ function Export() {
         />
         <Button
           variant="ink"
-          h={48}
+          h={44}
           leftSection={<Icon name="download" />}
           disabled={total === 0n}
           loading={save.isPending}
