@@ -24,6 +24,7 @@ const SAFETY = '/app/safety';
 const ADMIN: typeof NAV = [
   { to: '/app/users', name: 'Users', icon: 'users' },
   { to: SAFETY, name: 'Safety', icon: 'shield' },
+  { to: '/app/metrics', name: 'Metrics', icon: 'chart' },
 ];
 
 // A link's clicks, its rules and the import page belong to Links.

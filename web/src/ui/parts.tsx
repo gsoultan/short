@@ -105,6 +105,13 @@ export const Trouble = ({ message, retry }: { message: string; retry?: () => voi
   </Card>
 );
 
+/** How much of the most, or of a whole. */
+export const Bar = ({ part }: { part: number }) => (
+  <div className="h-2 rounded bg-soft">
+    <div className="h-2 min-w-0.5 rounded bg-bar" style={{ width: `${part * 100}%` }} />
+  </div>
+);
+
 /** One number above a list. */
 export const Figure = ({ label, code, children }: { label: string; code?: boolean; children: ReactNode }) => (
   <Card py={16} px={20} className="min-w-0">

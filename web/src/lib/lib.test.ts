@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { aliasProblem, urlProblem } from './check';
 import { check, parse, SAMPLE, skipped, write } from './csv';
-import { bare, endOf, lastDay, relative } from './format';
+import { bare, endOf, fine, lastDay, relative, size } from './format';
 import { fieldOf, outcome, planOf, planProblems, targetsOf } from './routes';
 
 const site = { main: 'sho.rt', own: ['go.example.com'] };
 const NOW = Date.UTC(2026, 11, 28) / 1000;
+
+describe('measures', () => {
+  it('are short and keep what matters', () => {
+    expect([0, 1, 519_000, 1_700_000_000].map(size)).toEqual(['0 bytes', '1 byte', '519 kB', '1.7 GB']);
+    expect([0, 0.04, 0.44, 34.4].map(fine)).toEqual(['0%', '0%', '0.4%', '34%']);
+  });
+});
 
 describe('addresses', () => {
   it('accepts what the server accepts', () => {

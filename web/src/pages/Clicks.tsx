@@ -9,7 +9,7 @@ import type { Link, Share, Stats } from '../gen/short_pb';
 import { countryName } from '../lib/countries';
 import { bare, count, percent, plural, utcDay } from '../lib/format';
 import { Icon } from '../ui/icons';
-import { Await, Back, Figure, Page } from '../ui/parts';
+import { Await, Back, Bar, Figure, Page } from '../ui/parts';
 import { useMay } from '../ui/role';
 import { copy } from '../ui/tell';
 
@@ -158,12 +158,6 @@ function Numbers({ link, stats, table, knowsCountries }: { link: Link; stats: St
     </>
   );
 }
-
-const Bar = ({ part }: { part: number }) => (
-  <div className="h-2 rounded bg-soft">
-    <div className="h-2 min-w-0.5 rounded bg-bar" style={{ width: `${part * 100}%` }} />
-  </div>
-);
 
 function Shares({ title, list, name, empty = 'No clicks in this period.' }: { title: string; list: Share[]; name: (n: string) => string; empty?: string }) {
   const top = list.slice(0, 6).map((s) => ({ name: name(s.name), clicks: Number(s.clicks) }));

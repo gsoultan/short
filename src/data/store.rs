@@ -120,6 +120,15 @@ impl Db {
         Ok(out)
     }
 
+    /// The bytes of its files. This does not open the database.
+    #[must_use]
+    pub fn bytes(&self) -> i64 {
+        let mut log = self.path.clone().into_os_string();
+        log.push("-wal");
+        let of = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+        i64::try_from(of(&self.path) + of(Path::new(&log))).unwrap_or(i64::MAX)
+    }
+
     /// This server's random key, made on first use.
     ///
     /// # Errors

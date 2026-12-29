@@ -5,8 +5,8 @@ use kakarot::Result;
 
 use super::Rules;
 use crate::domain::{
-    Account, ApiKey, Checker, Delivery, Domain, Overview, Role, SiteRule, Stats, Suspended, Target,
-    User, UserInfo, Webhook,
+    Account, ApiKey, Checker, Delivery, Domain, Metrics, Overview, Role, SiteRule, Stats,
+    Suspended, Target, User, UserInfo, Webhook,
 };
 
 /// A stored link.
@@ -376,8 +376,23 @@ pub trait Reports {
 pub trait Disk: Send + Sync {
     /// The folder's whole path.
     fn folder(&self) -> String;
-    /// Bytes free for it; `None` when not known.
-    fn free(&self) -> Option<i64>;
+    /// The room on it; `None` when not known.
+    fn space(&self) -> Option<Space>;
+}
+
+/// The room on a disk, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Space {
+    /// What the server can still use.
+    pub free: i64,
+    /// What the whole disk holds.
+    pub total: i64,
+}
+
+/// Knows what the server uses of its machine.
+pub trait Meter: Send + Sync {
+    /// What it uses, with the samples taken after `after`.
+    fn read(&self, after: i64) -> Metrics;
 }
 
 /// Looks up DNS.

@@ -27,7 +27,7 @@ pub use server::*;
 pub use users::*;
 
 use crate::domain::Site;
-use ports::{ClickStats, Disk, Dns, RouteCache, Safety, Store};
+use ports::{ClickStats, Disk, Dns, Meter, RouteCache, Safety, Store};
 
 /// How long something deleted can be brought back, in seconds.
 pub const UNDO_SECS: i64 = 24 * 60 * 60;
@@ -40,6 +40,8 @@ pub struct Core {
     pub access: Access,
     /// Where its data is.
     pub disk: Arc<dyn Disk>,
+    /// What it uses of its machine.
+    pub meter: Arc<dyn Meter>,
     /// The database.
     pub store: Arc<dyn Store>,
     /// Click history.

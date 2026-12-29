@@ -438,6 +438,58 @@ fn only_admins_change_the_server() {
 }
 
 #[test]
+fn metrics() {
+    let s = Server::start(&[]);
+    let ann = s.sign_up("ann@example.com");
+    assert_eq!(s.rpc("", "GetMetrics", json!({})).status, 401);
+    assert_eq!(s.rpc(&ann, "GetMetrics", json!({})).status, 403);
+    let made = s.ok(&ann, "CreateApiKey", json!({"name": "CI"}));
+    let key = made["secret"].as_str().unwrap();
+    for (key, status) in [("", 401), (key, 403)] {
+        let a = s.rest(key, "GET", "/api/v1/metrics?after=1", None);
+        assert_eq!(a.status, status, "{a:?}");
+    }
+
+    let admin = admin(&s);
+    let read = |after: i64| s.ok(&admin, "GetMetrics", json!({"after": after}));
+    let newest = |m: &Value| int(&m["samples"].as_array().unwrap().last().unwrap()["at"]);
+    eventually("there is a sample", || read(0)["samples"].is_array());
+    let first = read(0);
+    let last = newest(&first);
+    s.visit("/nothing-here", &[]);
+    let mut later = Value::Null;
+    eventually("the visit is counted", || {
+        later = read(last);
+        let samples = later["samples"].as_array();
+        samples.is_some_and(|all| all.iter().any(|x| x["visits"].as_f64() > Some(0.0)))
+    });
+    // A key made for it reads the same, and no other does.
+    let key = |permission: &str| {
+        let body = json!({"name": "x", "permissions": [permission]});
+        let made = s.ok(&admin, "CreateApiKey", body);
+        let key = made["secret"].as_str().unwrap().to_owned();
+        s.rest(&key, "GET", &format!("/api/v1/metrics?after={last}"), None)
+    };
+    assert_eq!(key("links").status, 403);
+    let a = key("metrics");
+    assert_eq!(a.status, 200, "{a:?}");
+    assert_eq!(
+        a.json()["samples"][0]["at"],
+        json!(int(&later["samples"][0]["at"]))
+    );
+
+    let samples = later["samples"].as_array().unwrap();
+    assert!(samples.iter().all(|x| int(&x["at"]) > last), "{later}");
+    assert!(int(&later["databaseBytes"]) > 0 && int(&later["diskTotal"]) > int(&later["diskFree"]));
+    let cores = std::thread::available_parallelism().unwrap().get();
+    assert_eq!(int(&later["cores"]), i64::try_from(cores).unwrap());
+    if cfg!(target_os = "linux") {
+        let x = &samples[0];
+        assert!(int(&x["memory"]) > 0 && int(&later["memoryTotal"]) > int(&x["machineMemory"]));
+    }
+}
+
+#[test]
 fn sign_ups_can_be_closed() {
     let mut s = Server::start(&[]);
     assert_eq!(s.ok("", "GetSite", json!({}))["allowSignUp"], true);

@@ -12,14 +12,14 @@ use kinetio::sync::Semaphore;
 use crate::domain::{
     Account, AddDomain, AddUser, AddedUser, ApiKeys, ChangePassword, CheckDomain, CheckSetup,
     CreateApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink, DeleteWebhook,
-    Deliveries, Domain, Domains, Done, FindLink, FinishSetup, GetAccount, GetLink, GetOverview,
-    GetQrCode, GetSafety, GetServer, GetSite, GetStats, ImportLinks, Imported, Link, LinkPage,
-    ListApiKeys, ListDeliveries, ListDomains, ListLinks, ListUsers, ListWebhooks, NewPassword,
-    Overview, Permission, QrCode, RemoveDomain, RemoveUser, ResetPassword, RestoreApiKey,
-    RestoreLink, RestoreUser, RestoreWebhook, RetryDelivery, ReviewLink, ReviewedLink,
-    RevokeApiKey, SafetyInfo, ServerInfo, SetSite, ShortenLink, SignIn, SignOut, SignUp, SiteInfo,
-    Stats, SuspendAccount, TestWebhook, UpdateLink, UpdateServer, UpdateSettings, UpdateUser, User,
-    UserInfo, UserPage, Webhooks,
+    Deliveries, Domain, Domains, Done, FindLink, FinishSetup, GetAccount, GetLink, GetMetrics,
+    GetOverview, GetQrCode, GetSafety, GetServer, GetSite, GetStats, ImportLinks, Imported, Link,
+    LinkPage, ListApiKeys, ListDeliveries, ListDomains, ListLinks, ListUsers, ListWebhooks,
+    Metrics, NewPassword, Overview, Permission, QrCode, RemoveDomain, RemoveUser, ResetPassword,
+    RestoreApiKey, RestoreLink, RestoreUser, RestoreWebhook, RetryDelivery, ReviewLink,
+    ReviewedLink, RevokeApiKey, SafetyInfo, ServerInfo, SetSite, ShortenLink, SignIn, SignOut,
+    SignUp, SiteInfo, Stats, SuspendAccount, TestWebhook, UpdateLink, UpdateServer, UpdateSettings,
+    UpdateUser, User, UserInfo, UserPage, Webhooks,
 };
 use crate::limits::Limits;
 use crate::usecase::ports::Ask;
@@ -45,6 +45,12 @@ pub trait ShortService {
     /// Change who may use the server.
     #[grpc]
     async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo>;
+
+    /// Read what the server uses of its machine, in the last five minutes
+    /// or since the last sample you have.
+    #[http("GET /api/v1/metrics")]
+    #[grpc]
+    async fn get_metrics(&self, ctx: Ctx, input: GetMetrics) -> Result<Metrics>;
 
     /// Read what keeps the server's links safe.
     #[grpc]
@@ -370,6 +376,12 @@ impl ShortService for Short {
     async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo> {
         let user = self.changer(&ctx)?;
         self.run(move |c| usecase::update_server(c, &user, &input))
+            .await
+    }
+
+    async fn get_metrics(&self, ctx: Ctx, input: GetMetrics) -> Result<Metrics> {
+        let user = allowed(&ctx, Permission::Metrics)?;
+        self.run(move |c| usecase::get_metrics(c, &user, input.after))
             .await
     }
 
