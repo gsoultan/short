@@ -140,8 +140,8 @@ journalctl -u short-update      # what the updater did, when the server asked
   [attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
   proves that the release workflow of this repository built it from the tag of
   that version. Prereleases and older versions are never installed.
-- A new version can change the database in a way the one before does not know.
-  To be able to go back, [back up](#back-up-and-restore) before you update.
+- Every update backs up the database first, also one you install by hand; see
+  [below](#backups-before-updates).
 - `apt-mark hold short` keeps the updater from changing the package.
   `UPDATE_URL=0` in `/etc/short/short.env` stops the server from looking.
 - A version that is years old may not know the keys that prove new releases. It
@@ -149,11 +149,39 @@ journalctl -u short-update      # what the updater did, when the server asked
 
 Versions up to 1.1.0 have no updater: install the next package by hand. In
 Docker, the server only says that there is a new release, and only when it knows
-its own version. Build the new one like this, and start it with the same volume:
+its own version. Nothing backs up by itself there, so do that first. Then build
+the new one, and start it with the same volume:
 
 ```sh
+docker exec short short backup /data/backup-1
 git fetch --tags && git checkout v1.2.3
 docker build -t short --build-arg SHORT_VERSION=1.2.3 .
+```
+
+### Backups before updates
+
+The deb and rpm packages copy the database before they change anything, however
+they are installed: from Settings, automatically, with `short update`, or with
+`dpkg`, `apt` or `rpm`. The copy is in `/var/lib/short/backups`, named after the
+time and the version it is from. The newest five are kept.
+
+When the copy fails, as on a full disk, nothing is installed and the server
+keeps running. `sudo SHORT_NO_BACKUP=1 dpkg -i …` installs without one.
+
+Click history is left out while the server runs. An update does not touch it,
+and the totals of each link are in the copy.
+
+A new version can change the database in a way the one before does not know. To
+go back, put the copy in place before you install the old package. Links and
+accounts made since the update are lost:
+
+```sh
+sudo systemctl stop short
+cd /var/lib/short
+sudo rm -f short.db-wal short.db-shm
+sudo cp backups/update-20261229-104500-from-1.1.0/short.db short.db
+sudo dpkg -i short_1.1.0_amd64.deb      # or: sudo rpm -U --oldpackage short-1.1.0-1.x86_64.rpm
+sudo systemctl start short
 ```
 
 ## Configuration

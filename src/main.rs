@@ -28,6 +28,7 @@ click history is copied only while the server is stopped.
 
 `update` is for a server from the deb or rpm package. It installs a release
 only when GitHub's signature proves that short's own repository built it.
+The package backs up the database before it changes anything.
 
 The server is configured with environment variables; see the README.
 ";

@@ -88,6 +88,34 @@ setpriv --reuid short --regid short --clear-groups env DATA_DIR=/var/lib/short \
 [[ -f /var/lib/short/backup-1/short.db ]] || fail "the backup is missing"
 echo "ok: backed up"
 
+# Every installation over another backs up first, and five are kept.
+backups=/var/lib/short/backups
+count() { find $backups -name 'update-*-from-*' | wc -l; }
+mkdir -p $backups/mine && chown -R short: $backups
+for _ in $(seq 6); do
+    $reinstall "$package" >/dev/null
+    # systemd gives up on a service that starts five times in ten seconds.
+    sleep 3
+done
+[[ $(count) == 5 ]] || fail "there are $(count) backups from before updates"
+[[ -d $backups/mine ]] || fail "a backup that someone made is gone"
+newest=$(find $backups -name 'update-*-from-*' | sort | tail -1)
+[[ $(stat -c '%a %U' "$newest") == '700 short' ]] || fail "others can read the backup"
+[[ $(head -c 15 "$newest/short.db") == 'SQLite format 3' ]] || fail "the backup is no database"
+[[ $newest == *-from-$(short --version | cut -d' ' -f2) ]] || fail "$newest does not say what it is from"
+echo "ok: an update backs up the database first"
+
+# Without a backup there is no update.
+mv $backups $backups.away
+touch $backups
+if $reinstall "$package"; then fail "it was updated without a backup"; fi
+healthy "after an update that was refused"
+SHORT_NO_BACKUP=1 $reinstall "$package"
+healthy "after an update without a backup"
+rm $backups
+mv $backups.away $backups
+echo "ok: no backup, no update"
+
 $remove short
 if [[ -d /run/systemd/system ]] && systemctl is-active -q short; then fail "it still runs"; fi
 if [[ -d /run/systemd/system ]] && systemctl is-active -q short-update.path; then fail "the updater still waits"; fi
