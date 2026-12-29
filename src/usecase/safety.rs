@@ -79,7 +79,7 @@ fn to_reviewed(core: &Core, r: Reviewed, by_admin: bool) -> ReviewedLink {
 /// # Errors
 /// When the caller is no admin, or the database fails.
 pub fn get_safety(core: &Core, user: &User) -> Result<SafetyInfo> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     let links = core.store.reviews(MAX_REVIEWS)?.into_iter();
     Ok(SafetyInfo {
         links: links
@@ -100,7 +100,7 @@ pub fn get_safety(core: &Core, user: &User) -> Result<SafetyInfo> {
 /// When the caller is no admin, there is no such link, or the database
 /// fails.
 pub fn find_link(core: &Core, user: &User, input: &FindLink) -> Result<ReviewedLink> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     let typed = input.short_url.trim();
     let typed = typed.split_once("://").map_or(typed, |(_, rest)| rest);
     // Without a slash it is only the ending.
@@ -121,7 +121,7 @@ pub fn find_link(core: &Core, user: &User, input: &FindLink) -> Result<ReviewedL
 /// When the caller is no admin, there is no such link, or the database
 /// fails.
 pub fn review_link(core: &Core, user: &User, input: &ReviewLink) -> Result<()> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     let changed = core.store.set_removed(input.id, input.block)?;
     let (domain, code) = changed.ok_or_else(|| missing("link"))?;
     core.routes.forget(domain, &code);
@@ -134,7 +134,7 @@ pub fn review_link(core: &Core, user: &User, input: &ReviewLink) -> Result<()> {
 /// When the caller is no admin, the account is one or does not exist, or
 /// the database fails.
 pub fn suspend_account(core: &Core, user: &User, input: &SuspendAccount) -> Result<()> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     if !core
         .store
         .set_suspended(input.user_id, input.suspend.then(now))?
@@ -166,7 +166,7 @@ pub fn load_sites(core: &Core) -> Result<()> {
 /// When the caller is no admin, it is this server itself, or the database
 /// fails.
 pub fn set_site(core: &Core, user: &User, input: &SetSite) -> Result<()> {
-    check_admin(core, user)?;
+    check_admin(user)?;
     let host = input
         .site()
         .ok_or_else(|| field("host", "Enter a site, like example.com."))?;

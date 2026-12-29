@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use kakarot::{Code, Error, Result};
 
 use super::ports::{Ask, LinkFilter, LinkRow, Verdict};
-use super::{Core, field, missing, password};
+use super::{Core, check_edits, field, missing, password};
 use crate::domain::{
     GetQrCode, GetStats, ImportLinks, Imported, ImportedRow, Link, LinkPage, ListLinks,
     MAX_PASSWORD, Overview, QrCode, ShortenLink, Stats, Target, TargetList, UpdateLink, User,
@@ -87,7 +87,7 @@ fn known(core: &Core, user: &User) -> Result<Known> {
             .collect(),
         mine: core
             .store
-            .domains(user.id)?
+            .domains(user)?
             .into_iter()
             .filter(|d| d.verified)
             .map(|d| (d.host, d.id))
@@ -202,19 +202,19 @@ fn draft(core: &Core, known: &Known, user: &User, input: ShortenLink) -> Result<
     })
 }
 
-fn insert(core: &Core, mut row: LinkRow) -> Result<LinkRow> {
+fn insert(core: &Core, user: &User, mut row: LinkRow) -> Result<LinkRow> {
     if row.code.is_empty() {
         // 3.5 trillion codes: a second clash in a row means something
         // else is wrong.
         for _ in 0..5 {
             row.code = random_code();
-            if let Some(made) = core.store.insert_link(&row)? {
+            if let Some(made) = core.store.insert_link(user, &row)? {
                 return Ok(made);
             }
         }
         return Err(Error::internal_msg("no free code"));
     }
-    let made = core.store.insert_link(&row)?;
+    let made = core.store.insert_link(user, &row)?;
     let made = made.ok_or_else(|| {
         let m = format!("{}/{} is taken. Try another name.", row.host, row.code);
         Error::conflict(m.clone()).with_field("alias", m)
@@ -227,20 +227,24 @@ fn insert(core: &Core, mut row: LinkRow) -> Result<LinkRow> {
 /// Make a short link.
 ///
 /// # Errors
-/// When something in the request is wrong, or the code is taken.
+/// When the caller is a viewer, something in the request is wrong, or the
+/// code is taken.
 pub fn shorten(core: &Core, user: &User, input: ShortenLink) -> Result<Link> {
+    check_edits(user)?;
     let row = draft(core, &known(core, user)?, user, input)?;
     // Links can still be made while Safe Browsing is unreachable; they
     // are checked as soon as it is back.
     judge(&ask(core, &row))?;
-    Ok(to_link(core, insert(core, row)?, Vec::new()))
+    Ok(to_link(core, insert(core, user, row)?, Vec::new()))
 }
 
 /// Make many links; one that fails does not stop the others.
 ///
 /// # Errors
-/// When the database fails before any link is made.
+/// When the caller is a viewer, or the database fails before any link is
+/// made.
 pub fn import(core: &Core, user: &User, input: ImportLinks) -> Result<Imported> {
+    check_edits(user)?;
     let known = known(core, user)?;
     let drafts: Vec<Result<LinkRow>> = input
         .links
@@ -258,7 +262,7 @@ pub fn import(core: &Core, user: &User, input: ImportLinks) -> Result<Imported> 
     let rows = drafts.into_iter().zip(verdicts).map(|(draft, verdict)| {
         let made = draft
             .and_then(|d| verdict.map(|_| d))
-            .and_then(|d| insert(core, d));
+            .and_then(|d| insert(core, user, d));
         match made {
             Ok(row) => ImportedRow {
                 short_url: core.site.short_url(&row.host, &row.code),
@@ -280,7 +284,7 @@ pub fn import(core: &Core, user: &User, input: ImportLinks) -> Result<Imported> 
 }
 
 fn find(core: &Core, user: &User, id: i64) -> Result<LinkRow> {
-    core.store.link(user.id, id)?.ok_or_else(|| missing("link"))
+    core.store.link(user, id)?.ok_or_else(|| missing("link"))
 }
 
 /// Read a link.
@@ -294,9 +298,10 @@ pub fn get_link(core: &Core, user: &User, id: i64) -> Result<Link> {
 /// Change a link.
 ///
 /// # Errors
-/// When the caller has no such link, or something in the request is
-/// wrong.
+/// When the caller is a viewer or has no such link, or something in the
+/// request is wrong.
 pub fn update_link(core: &Core, user: &User, input: UpdateLink) -> Result<Link> {
+    check_edits(user)?;
     let mut row = find(core, user, input.id)?;
     check_weight(input.weight, "weight")?;
     let moved = input.url.is_some() || input.targets.is_some();
@@ -332,10 +337,11 @@ pub fn update_link(core: &Core, user: &User, input: UpdateLink) -> Result<Link> 
 /// Delete a link, or bring it back within a day.
 ///
 /// # Errors
-/// When the caller has no such link.
+/// When the caller is a viewer or has no such link.
 pub fn set_deleted(core: &Core, user: &User, id: i64, deleted: bool) -> Result<()> {
+    check_edits(user)?;
     let at = deleted.then(now);
-    let Some((domain, code)) = core.store.set_deleted(user.id, id, at)? else {
+    let Some((domain, code)) = core.store.set_deleted(user, id, at)? else {
         return Err(missing("link"));
     };
     core.routes.forget(domain, &code);
@@ -359,15 +365,17 @@ pub fn list_links(core: &Core, user: &User, input: &ListLinks) -> Result<LinkPag
         let ids = parts.and_then(|(c, id)| Some((c.parse().ok()?, id.parse().ok()?)));
         Some(ids.ok_or_else(|| field("cursor", "is not a cursor"))?)
     };
-    let mut rows = core.store.list_links(&LinkFilter {
-        owner: user.id,
-        query: input.query.trim().to_owned(),
-        status: input.status.clone(),
-        by_clicks: input.sort == "clicks",
-        after,
-        limit: limit + 1,
-        now: now(),
-    })?;
+    let mut rows = core.store.list_links(
+        user,
+        &LinkFilter {
+            query: input.query.trim().to_owned(),
+            status: input.status.clone(),
+            by_clicks: input.sort == "clicks",
+            after,
+            limit: limit + 1,
+            now: now(),
+        },
+    )?;
     let more = rows.len() as i64 > limit;
     rows.truncate(usize::try_from(limit).unwrap_or(0));
     let next = match rows.last() {
@@ -391,8 +399,8 @@ pub fn list_links(core: &Core, user: &User, input: &ListLinks) -> Result<LinkPag
 /// # Errors
 /// When the database fails.
 pub fn overview(core: &Core, user: &User) -> Result<Overview> {
-    let (mut o, top) = core.store.overview(user.id)?;
-    o.clicks_30d = core.clicks.total(user.id, 30, now())?;
+    let (mut o, top) = core.store.overview(user)?;
+    o.clicks_30d = core.clicks.total(&core.store.sharing(user)?, 30, now())?;
     o.top_link = top
         .map(|t| format!("{}/{}", t.host, t.code))
         .unwrap_or_default();

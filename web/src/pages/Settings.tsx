@@ -10,6 +10,7 @@ import { newPasswordProblem } from '../lib/check';
 import { KEEP, plural, size } from '../lib/format';
 import { dropMine, useWaiting } from '../queue';
 import { Await, Heading, Page } from '../ui/parts';
+import { useMay } from '../ui/role';
 import { tell } from '../ui/tell';
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -83,7 +84,11 @@ function Server({ waiting }: { waiting: bigint }) {
           <>
             <Row
               name="Anyone can make an account"
-              about={s.signUpIsFixed ? 'Set by ALLOW_SIGN_UP on the server.' : 'Accounts made before keep working when this is off.'}
+              about={
+                s.signUpIsFixed
+                  ? 'Set by ALLOW_SIGN_UP on the server.'
+                  : 'They have only their own links. Accounts made before keep working when this is off.'
+              }
             >
               <Switch
                 aria-label="Anyone can make an account"
@@ -91,6 +96,11 @@ function Server({ waiting }: { waiting: bigint }) {
                 disabled={s.signUpIsFixed || save.isPending}
                 onChange={(e) => save.mutate({ allowSignUp: e.currentTarget.checked })}
               />
+            </Row>
+            <Row name="Users" about="Who can use this server, and what each may do.">
+              <Button component={To} to="/app/users" variant="default">
+                Manage users
+              </Button>
             </Row>
             <Row
               name="Safety"
@@ -112,6 +122,7 @@ function Server({ waiting }: { waiting: bigint }) {
 
 export function Settings() {
   const [changing, setChanging] = useState(false);
+  const may = useMay();
   const [look] = useLook();
   const { offline, installer, set } = useDevice();
   const installed = useMediaQuery('(display-mode: standalone)', false, { getInitialValueInEffect: false });
@@ -167,7 +178,10 @@ export function Settings() {
             </Button>
           )}
         </Row>
-        <Row name="Work offline" about="Keeps your list on this device. Links you add offline are created when you reconnect.">
+        <Row
+          name="Work offline"
+          about={`Keeps your list on this device.${may.edit ? ' Links you add offline are created when you reconnect.' : ''}`}
+        >
           <Switch
             aria-label="Work offline"
             checked={offline}
@@ -179,27 +193,39 @@ export function Settings() {
           />
         </Row>
       </Section>
-      <Section title="Links">
-        <Row name="Domains" about={`Short links start with ${site.data?.host ?? 'this server’s domain'}, or with a domain of your own.`}>
-          <Button component={To} to="/app/domains" variant="default">
-            Manage domains
-          </Button>
-        </Row>
-        <Row name="Keep click history for" about="Clicks are deleted at this age. A change counts for clicks from then on, and each link’s total stays.">
-          <Await query={account}>
-            {(a) => (
-              <Select
-                aria-label="Keep click history for"
-                w={150}
-                data={KEEP}
-                disabled={keep.isPending}
-                value={String(a.retentionDays)}
-                onChange={(v) => v && v !== String(a.retentionDays) && keep.mutate(v)}
-              />
-            )}
-          </Await>
-        </Row>
-      </Section>
+      {may.edit && (
+        <Section title="Links">
+          {may.connect && (
+            <Row name="Domains" about={`Short links start with ${site.data?.host ?? 'this server’s domain'}, or with a domain of your own.`}>
+              <Button component={To} to="/app/domains" variant="default">
+                Manage domains
+              </Button>
+            </Row>
+          )}
+          <Row
+            name="Keep click history for"
+            about={
+              <>
+                {may.shares && 'For the links you create. '}
+                Clicks are deleted at this age. A change counts for clicks from then on, and each link’s total stays.
+              </>
+            }
+          >
+            <Await query={account}>
+              {(a) => (
+                <Select
+                  aria-label="Keep click history for"
+                  w={150}
+                  data={KEEP}
+                  disabled={keep.isPending}
+                  value={String(a.retentionDays)}
+                  onChange={(v) => v && v !== String(a.retentionDays) && keep.mutate(v)}
+                />
+              )}
+            </Await>
+          </Row>
+        </Section>
+      )}
       <Section title="Account">
         <Row
           name="Signed in"
@@ -226,7 +252,7 @@ export function Settings() {
         </Row>
         {changing && <ChangePassword email={account.data?.email} close={() => setChanging(false)} />}
       </Section>
-      {account.data?.isAdmin && <Server waiting={account.data.waitingReports} />}
+      {account.data && may.administer && <Server waiting={account.data.waitingReports} />}
     </Page>
   );
 }

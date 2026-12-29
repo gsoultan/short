@@ -9,6 +9,7 @@ mod server;
 mod site;
 mod stats;
 mod target_url;
+mod user;
 
 pub use account::*;
 pub use hook::*;
@@ -18,6 +19,7 @@ pub use server::*;
 pub use site::*;
 pub use stats::*;
 pub use target_url::{check_target, is_private_ip, looks_like_host, url_host};
+pub use user::*;
 
 /// Seconds since the Unix epoch.
 #[must_use]
