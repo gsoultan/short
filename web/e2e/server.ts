@@ -103,6 +103,7 @@ export async function start(port: number, { isNew = false } = {}): Promise<Stack
       TRUST_PROXY: '1',
       GEOIP_DB: join(dir, 'geo.mmdb'),
       BLOCKLIST_URL: '0',
+      UPDATE_URL: '0',
       BLOCKLIST_FILE: join(dir, 'blocked.txt'),
       DNS_SERVER: `127.0.0.1:${dns.address().port}`,
       ALLOW_PRIVATE_WEBHOOKS: '1',

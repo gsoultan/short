@@ -1334,6 +1334,54 @@ fn blocklist() {
 }
 
 #[test]
+fn new_releases() {
+    // Any address of it answers with the release.
+    let release = json!({
+        "tag_name": "v9.9.9",
+        "html_url": "https://github.com/gsoultan/short/releases/tag/v9.9.9",
+        "assets": [],
+    });
+    let (url, _) = web_list(&Arc::new(Mutex::new(release.to_string())));
+    let dir = tempfile::tempdir().unwrap();
+    let request = dir.path().join("update");
+    let s = Server::start(&[
+        ("UPDATE_URL", &url),
+        ("UPDATE_REQUEST", request.to_str().unwrap()),
+    ]);
+    let ann = s.sign_up("ann@example.com");
+    let calls = [
+        "GetVersion",
+        "CheckVersion",
+        "InstallVersion",
+        "SetAutoUpdate",
+    ];
+    for method in calls {
+        assert_eq!(s.rpc("", method, json!({})).status, 401, "{method}");
+        assert_eq!(s.rpc(&ann, method, json!({})).status, 403, "{method}");
+    }
+
+    let root = admin(&s);
+    let v = s.ok(&root, "GetVersion", json!({}));
+    assert_eq!((&v["version"], v.get("newest")), (&json!("dev"), None));
+    let v = s.ok(&root, "CheckVersion", json!({}));
+    assert_eq!(
+        (&v["newest"], &v["notesUrl"]),
+        (&json!("9.9.9"), &release["html_url"])
+    );
+    assert!(int(&v["checkedAt"]) > 0 && v.get("checkFailed").is_none());
+
+    // Built from source, it never asks for a package, and `short update`
+    // installs none.
+    let v = s.ok(&root, "SetAutoUpdate", json!({"on": true}));
+    assert!(v["autoUpdate"] == true && v.get("canInstall").is_none());
+    assert_eq!(s.rpc(&root, "InstallVersion", json!({})).status, 409);
+    assert!(!request.exists());
+    assert!(!s.command().arg("update").status().unwrap().success());
+    let said = s.command().args(["update", "--check"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&said.stdout).contains("The newest release is 9.9.9."));
+}
+
+#[test]
 fn lists_from_the_web() {
     let list = Arc::new(Mutex::new("bad.example\n".to_owned()));
     let (url, asked) = web_list(&list);

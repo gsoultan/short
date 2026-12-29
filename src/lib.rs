@@ -14,6 +14,7 @@ pub mod http;
 pub mod limits;
 pub mod service;
 pub mod telemetry;
+pub mod updater;
 pub mod usecase;
 pub mod webhooks;
 

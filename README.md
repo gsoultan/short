@@ -43,8 +43,8 @@ systemctl status short
 journalctl -u short -f        # its log
 ```
 
-The data is in `/var/lib/short`. Upgrades keep it and the configuration, and
-removing the package leaves the data.
+The data is in `/var/lib/short`. [Updates](#updates) keep it and the
+configuration, and removing the package leaves the data.
 
 ### With Docker
 
@@ -93,6 +93,45 @@ short admin you@example.com          # or: docker exec short short admin you@exa
 sudo -u short env DATA_DIR=/var/lib/short short admin you@example.com    # with a package
 ```
 
+## Updates
+
+The server looks for a new release on GitHub once a day. The admin sees it
+under Settings, and can also look for one there at any time.
+
+With the deb or rpm package, *Update now* installs it, and *Update
+automatically* installs every new release by itself. That one is off until you
+turn it on. The server is away for a few seconds while it starts again. From a
+terminal:
+
+```sh
+short update --check
+sudo short update
+journalctl -u short-update      # what the updater did, when the server asked
+```
+
+- The server runs as a user that cannot change its own program. It can only
+  ask `short-update.service`, which runs as root, and which finds the newest
+  release for itself.
+- A package is installed only when its
+  [attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+  proves that the release workflow of this repository built it from the tag of
+  that version. Prereleases and older versions are never installed.
+- A new version can change the database in a way the one before does not know.
+  To be able to go back, [back up](#back-up-and-restore) before you update.
+- `apt-mark hold short` keeps the updater from changing the package.
+  `UPDATE_URL=0` in `/etc/short/short.env` stops the server from looking.
+- A version that is years old may not know the keys that prove new releases. It
+  says so, and the new package then has to be installed by hand, once.
+
+Versions up to 1.1.0 have no updater: install the next package by hand. In
+Docker, the server only says that there is a new release, and only when it knows
+its own version. Build the new one like this, and start it with the same volume:
+
+```sh
+git fetch --tags && git checkout v1.2.3
+docker build -t short --build-arg SHORT_VERSION=1.2.3 .
+```
+
 ## Configuration
 
 | Variable | Default | |
@@ -107,6 +146,7 @@ sudo -u short env DATA_DIR=/var/lib/short short admin you@example.com    # with 
 | `BLOCKLIST_URL` | [PhishDestroy's list](https://github.com/phishdestroy/destroylist) | Lists of bad sites on the web, with commas between. They are read at the start and every hour. `0` for none. |
 | `BLOCKLIST_FILE` | | Sites no link may lead to, one host or address a line. Read again when it changes. |
 | `SAFE_BROWSING_KEY` | | A [Google Safe Browsing](https://developers.google.com/safe-browsing) key. Links are checked when they are made and once a day. The addresses links lead to are sent to Google. |
+| `UPDATE_URL` | GitHub | Where to look for [new releases](#updates). `0` to never look. |
 | `DNS_SERVER` | the system's | Where to look up the records of domains, like `1.1.1.1:53`. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | | Where to send metrics and traces, with OTLP over HTTP. |
 | `ALLOW_PRIVATE_WEBHOOKS` | `0` | `1` lets webhooks reach private addresses. For development. |

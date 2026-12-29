@@ -47,6 +47,20 @@ if [[ -d /run/systemd/system ]]; then
     [[ $(stat -c %U "/proc/$(pid)") == short ]] || fail "it does not run as short"
     echo "ok: the service runs"
 
+    # It has nothing newer to install, or GitHub does not answer. Either
+    # way the updater says so, where the server can read it.
+    systemctl is-active -q short-update.path || fail "nothing waits for the server to ask for an update"
+    as_short() { setpriv --reuid short --regid short --clear-groups "$@"; }
+    as_short touch /run/short/update
+    for _ in $(seq 300); do
+        if [[ -s /run/short-update/problem ]]; then break; fi
+        sleep 0.1
+    done
+    as_short cat /run/short-update/problem || fail "the updater did not run"
+    [[ ! -e /run/short/update ]] || fail "the request is still there"
+    if as_short touch /run/short-update/problem 2>/dev/null; then fail "the server can write for the updater"; fi
+    echo "ok: the server can ask for an update"
+
     old=$(pid)
     kill -9 "$old"
     sleep 3
@@ -76,6 +90,7 @@ echo "ok: backed up"
 
 $remove short
 if [[ -d /run/systemd/system ]] && systemctl is-active -q short; then fail "it still runs"; fi
+if [[ -d /run/systemd/system ]] && systemctl is-active -q short-update.path; then fail "the updater still waits"; fi
 [[ ! -e /usr/bin/short ]] || fail "the program is still there"
 [[ -f /var/lib/short/short.db ]] || fail "the removal deleted the data"
 echo "ok: removed, and the data is still there"

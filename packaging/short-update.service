@@ -1,0 +1,20 @@
+[Unit]
+Description=Install the newest release of short
+Documentation=https://github.com/gsoultan/short#updates
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# For the settings of a web proxy, and UPDATE_URL.
+EnvironmentFile=-/etc/short/short.env
+Environment=UPDATE_PROBLEM=/run/short-update/problem
+# First, so that one request is one try.
+ExecStartPre=/bin/rm -f /run/short/update
+ExecStart=/usr/bin/short update
+# Where the server reads what went wrong, but cannot write.
+RuntimeDirectory=short-update
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=15min
+PrivateTmp=yes
+ProtectHome=yes

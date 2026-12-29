@@ -34,15 +34,17 @@ rand = "0.10"
 rusqlite = { version = "0.43", features = ["bundled"] }
 rusqlite_migration = "2.9"
 rust-embed = "8.14"
-rustix = { version = "1.1", features = ["fs"] }
+rustix = { version = "1.1", features = ["fs", "process"] }
+serde_json = "1"
 sha2 = "0.11"
+# Without the parts that go to the web by themselves.
+sigstore-verify = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
 ureq = { version = "3.6", features = ["json"] }
 url = "2.5"
 woothee = "0.13"
 
 [dev-dependencies]
 tempfile = "3"
-serde_json = "1"
 
 # Hashing a password takes half a second without this, and the tests hash
 # many.
