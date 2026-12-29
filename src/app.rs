@@ -27,6 +27,7 @@ use crate::http::redirect::{self, Redirects};
 use crate::http::session::{Callers, cookies};
 use crate::http::{pages, ui};
 use crate::limits::Limits;
+use crate::metrics::{Gauges, Sampler};
 use crate::service::{Short, ShortEndpoints};
 use crate::telemetry;
 use crate::usecase::ports::{Ask, Store};
@@ -57,6 +58,7 @@ pub struct Shared {
     limits: Arc<Limits>,
     queue: Arc<ClickQueue>,
     webhooks: Webhooks,
+    sampler: Arc<Sampler>,
 }
 
 impl Shared {
@@ -81,12 +83,28 @@ impl Shared {
         let db = Arc::new(Db::open(&config.database(), &config.site.host)?);
         let store: Arc<dyn Store> = db.clone();
         let routes = Arc::new(Routes::new(store.clone())?);
+        let webhooks = Webhooks::default();
+        let waker = webhooks.waker();
+        let queue = ClickQueue::start(clicks.clone(), db.clone(), move || waker.wake())
+            .map_err(Error::internal)?;
+        let queue = Arc::new(queue);
+        telemetry::watch_queue(&queue);
+        let sampler = Sampler::start().map_err(Error::internal)?;
+        let disk = Arc::new(DataFolder(config.data.clone()));
         let core = Arc::new(Core {
             site: config.site.clone(),
             access: Access::open(&*db, config.fixed)?,
-            disk: Arc::new(DataFolder(config.data.clone())),
+            meter: Arc::new(Gauges {
+                sampler: sampler.clone(),
+                db: db.clone(),
+                clicks: clicks.clone(),
+                queue: queue.clone(),
+                disk: disk.clone(),
+                started_at: now(),
+            }),
+            disk,
             store,
-            clicks: clicks.clone(),
+            clicks,
             safety: safety.clone(),
             releases: Arc::new(GitHub::new(
                 crate::VERSION,
@@ -101,12 +119,6 @@ impl Shared {
             private_webhooks: config.private_webhooks,
         });
         load_sites(&core)?;
-        let webhooks = Webhooks::default();
-        let waker = webhooks.waker();
-        let queue =
-            ClickQueue::start(clicks, db.clone(), move || waker.wake()).map_err(Error::internal)?;
-        let queue = Arc::new(queue);
-        telemetry::watch_queue(&queue);
         webhooks.start(core.clone()).map_err(Error::internal)?;
         Ok(Arc::new(Shared {
             config,
@@ -118,6 +130,7 @@ impl Shared {
             limits: Arc::default(),
             queue,
             webhooks,
+            sampler,
         }))
     }
 
@@ -143,6 +156,7 @@ impl Shared {
     pub fn close(&self) {
         self.queue.stop();
         self.webhooks.stop();
+        self.sampler.stop();
     }
 }
 
@@ -308,6 +322,7 @@ fn router(
         limits: shared.limits.clone(),
         hashing: hashing.clone(),
         trust_proxy: shared.config.trust_proxy.clone(),
+        visits: shared.sampler.tally(),
         outcomes: redirect::outcomes(),
     });
 

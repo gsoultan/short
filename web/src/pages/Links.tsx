@@ -13,6 +13,7 @@ import { Icon } from '../ui/icons';
 import { LinkForm } from '../ui/LinkForm';
 import { Await, Figure, Figures, Heading, Name, Page, Pill, type Tone } from '../ui/parts';
 import { QrModal, type QrOf } from '../ui/Qr';
+import { ServerUse } from '../ui/ServerUse';
 import { useMay } from '../ui/role';
 import { copy } from '../ui/tell';
 
@@ -169,6 +170,7 @@ export function Links() {
           </div>
         </Card>
       )}
+      {may.administer && <ServerUse />}
       <Await query={links}>
         {() =>
           !asked && !rows.length && !mine.length ? (

@@ -14,6 +14,7 @@ service ShortService {
   rpc CheckVersion(.short.CheckVersion) returns (.short.VersionInfo);
   rpc InstallVersion(.short.InstallVersion) returns (.short.VersionInfo);
   rpc SetAutoUpdate(.short.SetAutoUpdate) returns (.short.VersionInfo);
+  rpc GetMetrics(.short.GetMetrics) returns (.short.Metrics);
   rpc GetSafety(.short.GetSafety) returns (.short.SafetyInfo);
   rpc FindLink(.short.FindLink) returns (.short.ReviewedLink);
   rpc ReviewLink(.short.ReviewLink) returns (.short.Done);
@@ -203,6 +204,10 @@ message GetLink {
   int64 id = 1;
 }
 
+message GetMetrics {
+  int64 after = 1;
+}
+
 message GetOverview {
 }
 
@@ -291,6 +296,19 @@ message ListUsers {
 message ListWebhooks {
 }
 
+message Metrics {
+  repeated Sample samples = 1;
+  int32 interval_ms = 2;
+  int64 started_at = 3;
+  int32 cores = 4;
+  optional int64 memory_total = 5;
+  optional int64 disk_free = 6;
+  optional int64 disk_total = 7;
+  int64 database_bytes = 8;
+  int64 history_bytes = 9;
+  int64 clicks_dropped = 10;
+}
+
 message NewPassword {
   string password = 1;
 }
@@ -364,6 +382,15 @@ message SafetyInfo {
   repeated Checker checkers = 4;
 }
 
+message Sample {
+  int64 at = 1;
+  double visits = 2;
+  optional double cpu = 3;
+  optional double machine_cpu = 4;
+  optional int64 memory = 5;
+  optional int64 machine_memory = 6;
+}
+
 message ServerInfo {
   string folder = 1;
   int64 free_bytes = 2;
@@ -414,6 +441,7 @@ message SiteInfo {
   bool knows_countries = 3;
   bool allow_sign_up = 4;
   bool needs_setup = 5;
+  string version = 6;
 }
 
 message SiteRule {

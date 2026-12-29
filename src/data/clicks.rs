@@ -89,6 +89,12 @@ impl Clicks {
         Ok(Clicks { dbs })
     }
 
+    /// The bytes of its files, as TalusDB remembers them.
+    #[must_use]
+    pub fn bytes(&self) -> i64 {
+        count(self.dbs.iter().map(|(_, db)| db.stats().file_bytes).sum())
+    }
+
     /// Store clicks.
     ///
     /// # Errors

@@ -4,6 +4,7 @@
 mod account;
 mod hook;
 mod link;
+mod metrics;
 mod safety;
 mod server;
 mod site;
@@ -15,6 +16,7 @@ mod version;
 pub use account::*;
 pub use hook::*;
 pub use link::*;
+pub use metrics::*;
 pub use safety::*;
 pub use server::*;
 pub use site::*;

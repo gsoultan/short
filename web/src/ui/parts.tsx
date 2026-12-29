@@ -112,6 +112,13 @@ export const Trouble = ({ message, retry }: { message: string; retry?: () => voi
   </Card>
 );
 
+/** How much of the most, or of a whole. */
+export const Bar = ({ part }: { part: number }) => (
+  <div className="h-2 rounded-full bg-soft">
+    <div className="h-2 min-w-1 rounded-full bg-bar" style={{ width: `${part * 100}%` }} />
+  </div>
+);
+
 /** Numbers side by side, with a line between them. */
 export const Figures = ({ live, children }: { live?: boolean; children: ReactNode }) => (
   <Card px={0} py={0} aria-live={live ? 'polite' : undefined} className="overflow-hidden">

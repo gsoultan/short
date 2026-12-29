@@ -8,7 +8,7 @@ import { methods } from '../api';
 import { bare, plural } from '../lib/format';
 import { Icon } from './icons';
 import { Name } from './parts';
-import { groupsFor, SETTINGS } from './places';
+import { ABOUT, groupsFor, SETTINGS } from './places';
 import { useMay } from './role';
 
 const KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
@@ -62,7 +62,7 @@ function Finder({ close }: { close: () => void }) {
   );
   const found = links.data?.links ?? [];
   const word = typed.trim().toLowerCase();
-  const pages = [...groupsFor(useMay()).flatMap((g) => g.places), SETTINGS].filter((p) => p.name.toLowerCase().includes(word));
+  const pages = [...groupsFor(useMay()).flatMap((g) => g.places), SETTINGS, ABOUT].filter((p) => p.name.toLowerCase().includes(word));
 
   const go = (to: string) => {
     close();

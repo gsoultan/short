@@ -4,7 +4,7 @@ import type { Account } from '../gen/short_pb';
 import { plural } from '../lib/format';
 import { useLeave, useWaiting } from '../queue';
 import { Icon } from './icons';
-import { groupsFor, SETTINGS } from './places';
+import { ABOUT, groupsFor, SETTINGS } from './places';
 import { roleName, useMay } from './role';
 
 /** Who is signed in, and what belongs to them. */
@@ -49,9 +49,11 @@ export function Profile({ account, waiting }: { account?: Account; waiting: numb
             {p.to === '/app/safety' && waiting > 0 && ` (${waiting} reported)`}
           </Menu.Item>
         ))}
-        <Menu.Item component={To} to={SETTINGS.to} leftSection={<Icon name={SETTINGS.icon} size={18} />}>
-          {SETTINGS.name}
-        </Menu.Item>
+        {[SETTINGS, ABOUT].map((p) => (
+          <Menu.Item key={p.to} component={To} to={p.to} leftSection={<Icon name={p.icon} size={18} />}>
+            {p.name}
+          </Menu.Item>
+        ))}
         <Menu.Item
           closeMenuOnClick={false}
           disabled={leave.isPending}

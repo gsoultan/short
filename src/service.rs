@@ -13,13 +13,14 @@ use crate::domain::{
     Account, AddDomain, AddUser, AddedUser, ApiKeys, ChangePassword, CheckDomain, CheckSetup,
     CheckVersion, CreateApiKey, CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink,
     DeleteWebhook, Deliveries, Domain, Domains, Done, FindLink, FinishSetup, GetAccount, GetLink,
-    GetOverview, GetQrCode, GetSafety, GetServer, GetSite, GetStats, GetVersion, ImportLinks,
-    Imported, InstallVersion, Link, LinkPage, ListApiKeys, ListDeliveries, ListDomains, ListLinks,
-    ListUsers, ListWebhooks, NewPassword, Overview, Permission, QrCode, RemoveDomain, RemoveUser,
-    ResetPassword, RestoreApiKey, RestoreLink, RestoreUser, RestoreWebhook, RetryDelivery,
-    ReviewLink, ReviewedLink, RevokeApiKey, SafetyInfo, ServerInfo, SetAutoUpdate, SetSite,
-    ShortenLink, SignIn, SignOut, SignUp, SiteInfo, Stats, SuspendAccount, TestWebhook, UpdateLink,
-    UpdateServer, UpdateSettings, UpdateUser, User, UserInfo, UserPage, VersionInfo, Webhooks,
+    GetMetrics, GetOverview, GetQrCode, GetSafety, GetServer, GetSite, GetStats, GetVersion,
+    ImportLinks, Imported, InstallVersion, Link, LinkPage, ListApiKeys, ListDeliveries,
+    ListDomains, ListLinks, ListUsers, ListWebhooks, Metrics, NewPassword, Overview, Permission,
+    QrCode, RemoveDomain, RemoveUser, ResetPassword, RestoreApiKey, RestoreLink, RestoreUser,
+    RestoreWebhook, RetryDelivery, ReviewLink, ReviewedLink, RevokeApiKey, SafetyInfo, ServerInfo,
+    SetAutoUpdate, SetSite, ShortenLink, SignIn, SignOut, SignUp, SiteInfo, Stats, SuspendAccount,
+    TestWebhook, UpdateLink, UpdateServer, UpdateSettings, UpdateUser, User, UserInfo, UserPage,
+    VersionInfo, Webhooks,
 };
 use crate::limits::Limits;
 use crate::usecase::ports::Ask;
@@ -58,6 +59,12 @@ pub trait ShortService {
     /// Choose whether new versions are installed without asking.
     #[grpc]
     async fn set_auto_update(&self, ctx: Ctx, input: SetAutoUpdate) -> Result<VersionInfo>;
+
+    /// Read what the server uses of its machine, in the last five minutes
+    /// or since the last sample you have.
+    #[http("GET /api/v1/metrics")]
+    #[grpc]
+    async fn get_metrics(&self, ctx: Ctx, input: GetMetrics) -> Result<Metrics>;
 
     /// Read what keeps the server's links safe.
     #[grpc]
@@ -355,6 +362,7 @@ impl ShortService for Short {
             allow_sign_up: rules.sign_up,
             knows_countries: self.knows_countries,
             needs_setup: self.core.access.needs_setup(),
+            version: crate::VERSION.into(),
         })
     }
 
@@ -405,6 +413,12 @@ impl ShortService for Short {
     async fn set_auto_update(&self, ctx: Ctx, input: SetAutoUpdate) -> Result<VersionInfo> {
         let user = self.changer(&ctx)?;
         self.run(move |c| usecase::set_auto_update(c, &user, input.on))
+            .await
+    }
+
+    async fn get_metrics(&self, ctx: Ctx, input: GetMetrics) -> Result<Metrics> {
+        let user = allowed(&ctx, Permission::Metrics)?;
+        self.run(move |c| usecase::get_metrics(c, &user, input.after))
             .await
     }
 

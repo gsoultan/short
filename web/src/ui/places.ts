@@ -17,6 +17,7 @@ interface Group {
 }
 
 export const SETTINGS: Place = { to: '/app/settings', name: 'Settings', icon: 'settings' };
+export const ABOUT: Place = { to: '/app/about', name: 'About', icon: 'info' };
 
 /** The pages in the menu. A new page needs a line here and its route. */
 const GROUPS: Group[] = [
@@ -36,6 +37,7 @@ const GROUPS: Group[] = [
   {
     name: 'Server',
     places: [
+      { to: '/app/metrics', name: 'Metrics', icon: 'chart', may: 'administer' },
       { to: '/app/users', name: 'Users', icon: 'users', may: 'administer' },
       { to: '/app/safety', name: 'Safety', icon: 'shield', may: 'administer' },
     ],
