@@ -1,5 +1,6 @@
 import { Card } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 import { fine, plural, size } from '../lib/format';
 import { number, type Seen, useMetrics } from './metrics';
 import { Bar } from './parts';
@@ -42,13 +43,19 @@ export function Meters({ seen }: { seen?: Seen }) {
   );
 }
 
+/** Such as "2.1 of 17 GB", which fits a phone. */
+function usedOf(used: string, total: string) {
+  const unit = total.slice(total.indexOf(' '));
+  return `${used.endsWith(unit) ? used.slice(0, -unit.length) : used} of ${total}`;
+}
+
 const Amount = ({ name, used, total, known }: { name: string; used?: number; total?: number; known: boolean }) => (
   <Meter name={name} part={used === undefined || !total ? undefined : used / total} known={known}>
-    {used !== undefined && !!total && `${size(used)} of ${size(total)}`}
+    {used !== undefined && !!total && usedOf(size(used), size(total))}
   </Meter>
 );
 
-const Meter = ({ name, part, known, children }: { name: string; part?: number; known: boolean; children?: React.ReactNode }) => (
+const Meter = ({ name, part, known, children }: { name: string; part?: number; known: boolean; children?: ReactNode }) => (
   <div className="min-w-0">
     <dt className="text-sm text-mut">{name}</dt>
     <dd>

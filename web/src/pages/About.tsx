@@ -9,7 +9,7 @@ const EMAIL = 'gembit.soultan@gmail.com';
 
 const DOES: [IconName, string, string][] = [
   ['links', 'Short links', 'With endings of your own, end dates and passwords. You can change where a link goes at any time.'],
-  ['routes', 'Different ways', 'One link can send people elsewhere by country or device, or split them between addresses.'],
+  ['routes', 'Rules and splits', 'One link can send people elsewhere by country or device, or split them between addresses.'],
   ['chart', 'Clicks', 'Visitors, countries, devices and the sites they come from, without third-party trackers. No visitor addresses are stored.'],
   ['shield', 'Safety', 'Links are checked for phishing when they are made and again later. Add + to a short link to see where it leads.'],
   ['users', 'Teams', 'People with roles, who share one set of links.'],

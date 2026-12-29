@@ -45,8 +45,22 @@ for (const look of ['light', 'dark'] as const) {
   });
 }
 
+test('the first page shows the admin how full the server is', async ({ page, call }) => {
+  await call('SignIn', { email: 'admin@example.com', password: 'correct horse' });
+  await page.goto('/app');
+  const server = page.getByRole('region', { name: 'This server' });
+  await expect(server.getByRole('definition')).toHaveText([/%of \d+ cores?$/, /% ?.+ of .+B$/, /% ?.+ of .+B$/]);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.waitForTimeout(300);
+  expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect.soft(await barriers(page)).toEqual([]);
+  await server.getByRole('link', { name: 'See all metrics' }).click();
+  await expect(page.getByRole('heading', { name: 'Metrics' })).toBeVisible();
+});
+
 test('metrics are only for the admin', async ({ app }) => {
   await expect(app.getByRole('link', { name: 'Metrics' })).toHaveCount(0);
+  await expect(app.getByRole('region', { name: 'This server' })).toHaveCount(0);
   await app.goto('/app/metrics');
   await said(app, 'Your role doesn’t include this page.');
 });

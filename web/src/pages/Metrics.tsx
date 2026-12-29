@@ -48,7 +48,6 @@ function Numbers({ now, points }: Seen) {
         <Figure label="CPU, short only">{show(last?.cpu, fine)}</Figure>
         <Figure label="Memory, short only">{show(last?.memory, size)}</Figure>
         <Figure label="Visits a second">{show(last?.visits, rate)}</Figure>
-        <Figure label="Started">{relative(now.startedAt)}</Figure>
       </Figures>
       <Chart
         title="CPU"
@@ -70,6 +69,7 @@ function Numbers({ now, points }: Seen) {
           <Line name="Links and accounts">{size(now.databaseBytes)}</Line>
           <Line name="Click history">{size(now.historyBytes)}</Line>
           <Line name="Clicks lost to a slow disk">{count(now.clicksDropped)}</Line>
+          <Line name="Server started">{relative(now.startedAt)}</Line>
         </ul>
       </Card>
     </>

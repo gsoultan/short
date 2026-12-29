@@ -58,7 +58,8 @@ export function useFields<T extends object>({ initial, check, save, rename = (f)
       onSubmit: (e: React.FormEvent) => {
         e.preventDefault();
         e.stopPropagation();
-        void form.handleSubmit();
+        // A problem found the last time would stop it, even one that is solved now.
+        void form.validateAllFields('change').then(() => form.handleSubmit());
       },
     },
   };

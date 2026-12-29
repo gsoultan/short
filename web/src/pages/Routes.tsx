@@ -95,7 +95,11 @@ function Editor({ link }: { link: Link }) {
                             searchable
                             data={[{ value: ANY, label: 'Any country' }, ...COUNTRIES]}
                             value={f.state.value || ANY}
-                            onChange={(v) => f.handleChange(!v || v === ANY ? '' : v)}
+                            onChange={(v) => {
+                              f.handleChange(!v || v === ANY ? '' : v);
+                              // What was missing here is said at the address.
+                              void form.validateField(`rules[${i}].url`, 'change');
+                            }}
                           />
                         )}
                       </form.Field>
@@ -106,7 +110,11 @@ function Editor({ link }: { link: Link }) {
                             className="flex-[1_1_140px]"
                             data={[{ value: ANY, label: 'Any device' }, ...DEVICES]}
                             value={f.state.value || ANY}
-                            onChange={(v) => f.handleChange(!v || v === ANY ? '' : v)}
+                            onChange={(v) => {
+                              f.handleChange(!v || v === ANY ? '' : v);
+                              // What was missing here is said at the address.
+                              void form.validateField(`rules[${i}].url`, 'change');
+                            }}
                           />
                         )}
                       </form.Field>
