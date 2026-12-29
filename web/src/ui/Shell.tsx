@@ -15,8 +15,9 @@ const NAV: { to: string; name: string; icon: IconName }[] = [
   { to: '/app/settings', name: 'Settings', icon: 'settings' },
 ];
 
-/** Only for the admin. On phones, where there is no room, Settings has it. */
+/** Only for the admin. On phones, where there is no room, Settings has them. */
 const SAFETY = { to: '/app/safety', name: 'Safety', icon: 'shield' } as const;
+const ADMIN = [SAFETY, { to: '/app/metrics', name: 'Metrics', icon: 'chart' }] as const;
 
 // A link's clicks, its rules and the import page belong to Links.
 const isLinks = (path: string) => /^\/app(\/?$|\/links|\/import)/.test(path);
@@ -53,7 +54,7 @@ export function Shell({ path }: { path: string }) {
           <Logo to="/app" />
         </div>
         <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
-          {[...NAV, ...(account?.isAdmin ? [SAFETY] : [])].map((n) => (
+          {[...NAV, ...(account?.isAdmin ? ADMIN : [])].map((n) => (
             <Link
               key={n.to}
               to={n.to}
@@ -98,7 +99,7 @@ export function Shell({ path }: { path: string }) {
               key={n.to}
               to={n.to}
               activeOptions={{ exact: true }}
-              aria-current={current(n.to) || (n.to === '/app/settings' && current(SAFETY.to)) ? 'page' : undefined}
+              aria-current={current(n.to) || (n.to === '/app/settings' && ADMIN.some((a) => current(a.to))) ? 'page' : undefined}
               className="flex min-h-[60px] flex-1 flex-col items-center justify-center gap-0.5 text-[13px] font-medium text-mut aria-[current=page]:font-semibold aria-[current=page]:text-pri"
             >
               <Icon name={n.icon} size={22} />

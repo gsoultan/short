@@ -10,6 +10,8 @@ A URL shortener you run yourself: one program, one folder of data.
 - Links checked for phishing when they are made and again later, a page that
   shows where a link leads (add `+` to it), reports from visitors, and
   tools for the admin to block links, sites and accounts.
+- A live page for the admin with the processor, memory, disk and visits of
+  the server.
 - Your own domains, CSV import and export, QR codes, webhooks, API keys, and
   a REST, gRPC and Connect API.
 - An app that installs on phones and computers and works offline.
@@ -238,6 +240,19 @@ People who phish like short links, since they hide where they lead.
   can be allowed there.
 - Only people with an account can shorten links. Under Settings, the admin
   chooses whether anyone may make one.
+
+## Metrics
+
+The admin sees what the server uses under Metrics: processor, memory, visits a
+second, and the size of the disk and the data. The server looks once a second,
+which takes some microseconds and no new memory, and remembers the last five
+minutes in memory. None of it is stored, and it starts again when the server
+does. Outside Linux, most of the numbers are missing.
+
+The page asks for what is new every second while someone looks at it. To keep
+metrics for longer, send them elsewhere with `OTEL_EXPORTER_OTLP_ENDPOINT`: that
+has visits by outcome, clicks that were lost, and the times of API calls, but not
+the processor and memory.
 
 ## Back up and restore
 

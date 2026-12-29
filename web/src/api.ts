@@ -30,6 +30,12 @@ export const isRefusal = (e: unknown) =>
   e instanceof ConnectError &&
   [Code.InvalidArgument, Code.AlreadyExists, Code.NotFound, Code.FailedPrecondition, Code.PermissionDenied].includes(e.code);
 
+/** Read every second while it is shown, so it is never kept on the device. */
+export const live = new QueryClient({
+  queryCache: new QueryCache({ onError: (e) => isSignedOut(e) && whenSignedOut() }),
+  defaultOptions: { queries: { gcTime: 0, retry: false } },
+});
+
 let whenSignedOut = () => {};
 export const onSignedOut = (f: () => void) => {
   whenSignedOut = f;
@@ -90,6 +96,7 @@ export async function forget() {
   stopSaving?.();
   stopSaving = undefined;
   queries.clear();
+  live.clear();
   await persister.removeClient();
   if (useDevice.getState().offline) await keepOffline(true);
 }

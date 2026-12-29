@@ -100,6 +100,11 @@ function Server({ waiting }: { waiting: bigint }) {
                 {waiting > 0n ? 'Review reports' : 'Open safety'}
               </Button>
             </Row>
+            <Row name="Metrics" about="The processor, memory and disk this server uses, as they change.">
+              <Button component={To} to="/app/metrics" variant="default">
+                Open metrics
+              </Button>
+            </Row>
             <Row name="Database" about={<span className="code">{s.folder}</span>}>
               {s.freeBytes > 0n && <span className="text-mut">{size(s.freeBytes)} free</span>}
             </Row>

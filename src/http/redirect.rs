@@ -20,6 +20,7 @@ use crate::data::geo::Geo;
 use crate::data::routes::Routes;
 use crate::domain::{MAX_PASSWORD, now, url_host};
 use crate::limits::{Limits, caller};
+use crate::metrics::Tally;
 use crate::usecase::ports::LinkRow;
 use crate::usecase::{Core, keyed_hash, password, report};
 
@@ -39,6 +40,8 @@ pub struct Redirects {
     pub hashing: Rc<Semaphore>,
     /// Which proxies are believed about the visitor's address.
     pub trust_proxy: Arc<Trust>,
+    /// Counts visits, for the metrics page.
+    pub visits: Tally,
     /// How visits end.
     pub outcomes: Counter<u64>,
 }
@@ -133,6 +136,7 @@ fn split_hash(h: [u8; 32]) -> (i64, u64) {
 
 impl Redirects {
     fn count(&self, outcome: &'static str) {
+        self.visits.add();
         self.outcomes.add(1, &[KeyValue::new("outcome", outcome)]);
     }
 

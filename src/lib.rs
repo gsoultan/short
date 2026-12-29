@@ -12,6 +12,7 @@ pub mod data;
 pub mod domain;
 pub mod http;
 pub mod limits;
+pub mod metrics;
 pub mod service;
 pub mod telemetry;
 pub mod usecase;

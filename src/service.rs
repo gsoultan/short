@@ -12,9 +12,9 @@ use kinetio::sync::Semaphore;
 use crate::domain::{
     Account, AddDomain, ApiKeys, ChangePassword, CheckDomain, CheckSetup, CreateApiKey,
     CreateWebhook, CreatedApiKey, CreatedWebhook, DeleteLink, DeleteWebhook, Deliveries, Domain,
-    Domains, Done, FindLink, FinishSetup, GetAccount, GetLink, GetOverview, GetQrCode, GetSafety,
-    GetServer, GetSite, GetStats, ImportLinks, Imported, Link, LinkPage, ListApiKeys,
-    ListDeliveries, ListDomains, ListLinks, ListWebhooks, Overview, QrCode, RemoveDomain,
+    Domains, Done, FindLink, FinishSetup, GetAccount, GetLink, GetMetrics, GetOverview, GetQrCode,
+    GetSafety, GetServer, GetSite, GetStats, ImportLinks, Imported, Link, LinkPage, ListApiKeys,
+    ListDeliveries, ListDomains, ListLinks, ListWebhooks, Metrics, Overview, QrCode, RemoveDomain,
     RestoreApiKey, RestoreLink, RestoreWebhook, RetryDelivery, ReviewLink, ReviewedLink,
     RevokeApiKey, SafetyInfo, ServerInfo, SetSite, ShortenLink, SignIn, SignOut, SignUp, SiteInfo,
     Stats, SuspendAccount, TestWebhook, UpdateLink, UpdateServer, UpdateSettings, User, Webhooks,
@@ -43,6 +43,12 @@ pub trait ShortService {
     /// Change who may use the server.
     #[grpc]
     async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo>;
+
+    /// Read what the server uses of its machine, in the last five minutes
+    /// or since the last sample you have.
+    #[http("GET /api/v1/metrics")]
+    #[grpc]
+    async fn get_metrics(&self, ctx: Ctx, input: GetMetrics) -> Result<Metrics>;
 
     /// Read what keeps the server's links safe.
     #[grpc]
@@ -317,6 +323,14 @@ impl ShortService for Short {
     async fn update_server(&self, ctx: Ctx, input: UpdateServer) -> Result<ServerInfo> {
         let user = self.changer(&ctx)?;
         self.run(move |c| usecase::update_server(c, &user, &input))
+            .await
+    }
+
+    async fn get_metrics(&self, ctx: Ctx, input: GetMetrics) -> Result<Metrics> {
+        // Without a key, the REST API says to send one.
+        user(&ctx)?;
+        let user = person(&ctx)?;
+        self.run(move |c| usecase::get_metrics(c, &user, input.after))
             .await
     }
 

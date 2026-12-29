@@ -7,7 +7,7 @@ use kakarot::{Code, Error, Result};
 use super::ports::Store;
 use super::{Core, field, get_account, password, sha256, start_session};
 use crate::domain::{
-    Account, FinishSetup, ServerInfo, UpdateServer, User, now, plain_code, setup_code,
+    Account, FinishSetup, Metrics, ServerInfo, UpdateServer, User, now, plain_code, setup_code,
 };
 
 /// Who may use the server without being invited.
@@ -117,7 +117,7 @@ fn info(core: &Core, rules: Rules) -> ServerInfo {
     let fixed = core.access.fixed;
     ServerInfo {
         folder: core.disk.folder(),
-        free_bytes: core.disk.free().unwrap_or(0),
+        free_bytes: core.disk.space().map_or(0, |s| s.free),
         allow_sign_up: rules.sign_up,
         sign_up_is_fixed: fixed.sign_up.is_some(),
     }
@@ -175,6 +175,16 @@ pub(super) fn check_admin(core: &Core, user: &User) -> Result<()> {
 pub fn get_server(core: &Core, user: &User) -> Result<ServerInfo> {
     check_admin(core, user)?;
     Ok(info(core, core.access.rules()))
+}
+
+/// What the server uses of its machine, with the samples taken after
+/// `after`.
+///
+/// # Errors
+/// When the caller is no admin, or the database fails.
+pub fn get_metrics(core: &Core, user: &User, after: i64) -> Result<Metrics> {
+    check_admin(core, user)?;
+    Ok(core.meter.read(after))
 }
 
 /// Change who may use the server.

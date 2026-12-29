@@ -5,13 +5,14 @@ pub mod clicks;
 pub mod dns;
 pub mod geo;
 pub mod guard;
+pub mod machine;
 pub mod routes;
 pub mod safety;
 pub mod store;
 
 use std::path::{Path, PathBuf};
 
-use crate::usecase::ports::Disk;
+use crate::usecase::ports::{Disk, Space};
 
 /// Create a folder, with its parents, that only this user can open: the
 /// data holds password hashes and signing keys. One that is there stays
@@ -35,9 +36,13 @@ impl Disk for DataFolder {
         whole.as_ref().unwrap_or(&self.0).display().to_string()
     }
 
-    fn free(&self) -> Option<i64> {
+    fn space(&self) -> Option<Space> {
         let disk = rustix::fs::statvfs(&self.0).ok()?;
-        i64::try_from(disk.f_bavail.saturating_mul(disk.f_frsize)).ok()
+        let bytes = |blocks: u64| i64::try_from(blocks.saturating_mul(disk.f_frsize)).ok();
+        Some(Space {
+            free: bytes(disk.f_bavail)?,
+            total: bytes(disk.f_blocks)?,
+        })
     }
 }
 

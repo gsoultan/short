@@ -10,6 +10,7 @@ service ShortService {
   rpc FinishSetup(.short.FinishSetup) returns (.short.Account);
   rpc GetServer(.short.GetServer) returns (.short.ServerInfo);
   rpc UpdateServer(.short.UpdateServer) returns (.short.ServerInfo);
+  rpc GetMetrics(.short.GetMetrics) returns (.short.Metrics);
   rpc GetSafety(.short.GetSafety) returns (.short.SafetyInfo);
   rpc FindLink(.short.FindLink) returns (.short.ReviewedLink);
   rpc ReviewLink(.short.ReviewLink) returns (.short.Done);
@@ -177,6 +178,10 @@ message GetLink {
   int64 id = 1;
 }
 
+message GetMetrics {
+  int64 after = 1;
+}
+
 message GetOverview {
 }
 
@@ -253,6 +258,19 @@ message ListLinks {
 message ListWebhooks {
 }
 
+message Metrics {
+  repeated Sample samples = 1;
+  int32 interval_ms = 2;
+  int64 started_at = 3;
+  int32 cores = 4;
+  optional int64 memory_total = 5;
+  optional int64 disk_free = 6;
+  optional int64 disk_total = 7;
+  int64 database_bytes = 8;
+  int64 history_bytes = 9;
+  int64 clicks_dropped = 10;
+}
+
 message Overview {
   int64 links = 1;
   int64 clicks_30d = 2;
@@ -308,6 +326,15 @@ message SafetyInfo {
   repeated SiteRule sites = 2;
   repeated Suspended suspended = 3;
   repeated Checker checkers = 4;
+}
+
+message Sample {
+  int64 at = 1;
+  double visits = 2;
+  optional double cpu = 3;
+  optional double machine_cpu = 4;
+  optional int64 memory = 5;
+  optional int64 machine_memory = 6;
 }
 
 message ServerInfo {
