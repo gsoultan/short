@@ -45,6 +45,12 @@ export function relative(seconds: bigint | number, now = Date.now()): string {
 /** An address without the parts that say nothing. */
 export const bare = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/^([^/?#]+)\/$/, '$1');
 
+/** A percentage that may be small, like "0.4%". */
+export const fine = (n: number) => `${n.toLocaleString(locale, { maximumFractionDigits: n < 10 ? 1 : 0 })}%`;
+
+/** A time of day to the second. */
+export const clock = (ms: number) => new Date(ms).toLocaleTimeString(locale);
+
 /** A percentage of a whole, rounded. */
 export const percent = (part: number, whole: number) => `${whole ? Math.round((part / whole) * 100) : 0}%`;
 
@@ -76,9 +82,10 @@ export const KEEP = [
 ];
 
 /** A number of bytes, like "42 GB". */
-export function size(bytes: bigint) {
+export function size(bytes: bigint | number) {
   const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
   let [n, i] = [Number(bytes), 0];
+  if (!n) return '0 bytes';
   for (; n >= 1000 && i < units.length - 1; i++) n /= 1000;
   return n.toLocaleString('en-US', { style: 'unit', unit: units[i], maximumFractionDigits: n < 10 ? 1 : 0 });
 }
