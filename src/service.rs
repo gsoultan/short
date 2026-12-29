@@ -362,6 +362,7 @@ impl ShortService for Short {
             allow_sign_up: rules.sign_up,
             knows_countries: self.knows_countries,
             needs_setup: self.core.access.needs_setup(),
+            version: crate::VERSION.into(),
         })
     }
 

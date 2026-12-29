@@ -7,36 +7,43 @@ import { copy } from './tell';
 
 /** The width and spacing of every page of the app. */
 export const Page = ({ children }: { children: ReactNode }) => (
-  <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-5 pt-7 pb-14 sm:px-8">{children}</div>
+  <div className="mx-auto flex w-full max-w-[1184px] flex-col gap-5 px-4 pt-6 pb-14 sm:px-8 sm:pt-8">{children}</div>
 );
 
 export const Heading = ({ title, children }: { title: ReactNode; children?: ReactNode }) => (
   <div>
     <Title>{title}</Title>
-    {children && <p className="mt-2 max-w-[640px] text-mut">{children}</p>}
+    {children && <p className="mt-1.5 max-w-[680px] text-mut">{children}</p>}
   </div>
 );
 
-export const Logo = ({ to }: { to: '/' | '/app' }) => (
+export const Logo = ({ to, narrow }: { to: '/' | '/app'; narrow?: boolean }) => (
   <Link to={to} aria-label="short, home" className="inline-flex min-h-11 items-center gap-2.5 font-head text-xl font-bold">
     <Mark />
-    short
+    {!narrow && 'short'}
   </Link>
+);
+
+/** A short link, with the part that tells it from the others standing out. */
+export const Name = ({ of: { host, code } }: { of: { host: string; code: string } }) => (
+  <span className="font-semibold [overflow-wrap:anywhere]">
+    <span className="font-medium text-mut">{host}</span>/{code}
+  </span>
 );
 
 /** A page with one form and no menu. */
 export const Alone = ({ children }: { children: ReactNode }) => (
   <div className="flex min-h-dvh flex-col bg-ground">
-    <header className="border-b border-line bg-panel px-5 py-3 sm:px-8">
+    <header className="flex justify-center px-5 pt-10">
       <Logo to="/" />
     </header>
-    <main className="flex flex-1 items-center justify-center px-5 py-8">{children}</main>
+    <main className="flex flex-1 items-start justify-center px-4 pt-6 pb-16">{children}</main>
   </div>
 );
 
 export const Back = (props: { to: '/app' } | { to: '/app/links/$id'; params: { id: string } }) => (
-  <Link {...props} className="inline-flex min-h-11 items-center gap-1 self-start font-semibold">
-    <Icon name="back" />
+  <Link {...props} className="-ml-1 inline-flex min-h-9 items-center gap-1 self-start text-[15px] font-medium text-mut hover:text-ink">
+    <Icon name="back" size={18} />
     {props.to === '/app' ? 'Links' : 'Clicks'}
   </Link>
 );
@@ -45,7 +52,7 @@ export type Tone = 'good' | 'warn' | 'bad' | 'off';
 const tones = { good: 'bg-goodbg! text-good!', warn: 'bg-warnbg! text-warn!', bad: 'bg-badbg! text-bad!', off: 'bg-soft! text-mut!' };
 
 export const Pill = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
-  <Badge className={`${tones[tone]} h-auto! px-2.5! py-1! text-[13px]! leading-[1.3]! font-semibold! normal-case! tracking-normal! [&_*]:overflow-visible!`}>
+  <Badge className={`${tones[tone]} h-auto! px-2.5! py-[3px]! text-[13px]! leading-[1.3]! font-semibold! normal-case! tracking-normal! [&_*]:overflow-visible!`}>
     {children}
   </Badge>
 );
@@ -107,17 +114,24 @@ export const Trouble = ({ message, retry }: { message: string; retry?: () => voi
 
 /** How much of the most, or of a whole. */
 export const Bar = ({ part }: { part: number }) => (
-  <div className="h-2 rounded bg-soft">
-    <div className="h-2 min-w-0.5 rounded bg-bar" style={{ width: `${part * 100}%` }} />
+  <div className="h-2 rounded-full bg-soft">
+    <div className="h-2 min-w-1 rounded-full bg-bar" style={{ width: `${part * 100}%` }} />
   </div>
 );
 
-/** One number above a list. */
-export const Figure = ({ label, code, children }: { label: string; code?: boolean; children: ReactNode }) => (
-  <Card py={16} px={20} className="min-w-0">
-    <div className="text-sm text-mut">{label}</div>
-    <div className={`mt-1 ${code ? 'code flex min-h-9 items-center text-[17px]' : 'font-head text-[28px] leading-[1.3] font-bold'}`}>
-      {children}
-    </div>
+/** Numbers side by side, with a line between them. */
+export const Figures = ({ live, children }: { live?: boolean; children: ReactNode }) => (
+  <Card px={0} py={0} aria-live={live ? 'polite' : undefined} className="overflow-hidden">
+    {/* The lines are the gaps, so that they are right however it wraps. */}
+    <dl className="flex flex-wrap gap-px bg-line">{children}</dl>
   </Card>
+);
+
+export const Figure = ({ label, title, children }: { label: string; title?: string; children: ReactNode }) => (
+  <div className="min-w-0 flex-[1_1_150px] bg-panel px-5 py-4">
+    <dt className="text-sm text-mut">{label}</dt>
+    <dd title={title} className="mt-0.5 truncate font-head text-2xl leading-[1.35] font-semibold">
+      {children}
+    </dd>
+  </div>
 );

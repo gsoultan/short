@@ -38,6 +38,9 @@ pub struct SiteInfo {
     /// Whether this server is new, and waits for its owner at `/setup`.
     #[proto(5)]
     pub needs_setup: bool,
+    /// The version of the server, or `dev` when built from source.
+    #[proto(6)]
+    pub version: String,
 }
 
 /// A custom domain.

@@ -441,6 +441,7 @@ message SiteInfo {
   bool knows_countries = 3;
   bool allow_sign_up = 4;
   bool needs_setup = 5;
+  string version = 6;
 }
 
 message SiteRule {

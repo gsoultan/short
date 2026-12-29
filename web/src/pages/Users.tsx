@@ -1,4 +1,4 @@
-import { Button, Select, type SelectProps, TextInput } from '@mantine/core';
+import { Button, Card, Select, type SelectProps, TextInput } from '@mantine/core';
 import { useInfiniteQuery, useQuery } from '@connectrpc/connect-query';
 import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData } from '@tanstack/react-query';
@@ -59,7 +59,7 @@ function Add() {
   });
   return (
     <>
-      <form {...props} className="flex max-w-[860px] flex-wrap items-start gap-x-3 gap-y-4" aria-label="Add a user">
+      <Card component="form" {...props} className="flex-row! flex-wrap items-start gap-x-3 gap-y-4" aria-label="Add a user">
         <form.Field name="email">
           {(f) => (
             <TextInput
@@ -86,12 +86,12 @@ function Add() {
         </form.Field>
         <form.Subscribe selector={(s) => s.isSubmitting}>
           {(busy) => (
-            <Button type="submit" h={48} className="flex-auto sm:mt-[31px]" loading={busy}>
+            <Button type="submit" h={44} className="flex-auto sm:mt-[29px]" loading={busy}>
               Add user
             </Button>
           )}
         </form.Subscribe>
-      </form>
+      </Card>
       {fresh && <Password {...fresh} onHide={() => setFresh(undefined)} />}
     </>
   );

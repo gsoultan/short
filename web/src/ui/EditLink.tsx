@@ -8,7 +8,7 @@ import type { Link } from '../gen/short_pb';
 import { urlProblem } from '../lib/check';
 import { endOf, lastDay, today } from '../lib/format';
 import { Icon } from './icons';
-import { Await } from './parts';
+import { Await, Name } from './parts';
 import { tell } from './tell';
 
 interface Props {
@@ -75,7 +75,9 @@ function Fields({ link, onClose, onDeleted }: { link: Link } & Pick<Props, 'onCl
 
   return (
     <form {...props} className="flex flex-col gap-5">
-      <span className="code text-xl text-pri">{name}</span>
+      <span className="text-lg">
+        <Name of={link} />
+      </span>
       <form.Field name="url">
         {(f) => (
           <Textarea

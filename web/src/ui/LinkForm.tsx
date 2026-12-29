@@ -73,13 +73,13 @@ export function LinkForm({ main, onMade }: { main: string; onMade: (link: Link) 
               autoComplete="off"
               placeholder="https://"
               className="min-w-0 flex-[999_1_280px]"
-              styles={{ input: { '--input-height': '52px' } as object }}
+              styles={{ input: { '--input-height': '48px' } as object }}
               inputContainer={(input) => (
                 <div className="flex flex-wrap gap-2.5">
                   <div className="min-w-0 flex-[999_1_280px]">{input}</div>
                   <Button
                     variant="default"
-                    h={52}
+                    h={48}
                     className="flex-auto"
                     aria-expanded={open}
                     aria-controls={panel}
@@ -90,7 +90,7 @@ export function LinkForm({ main, onMade }: { main: string; onMade: (link: Link) 
                   </Button>
                   <form.Subscribe selector={(s) => s.isSubmitting}>
                     {(busy) => (
-                      <Button type="submit" h={52} px={28} className="flex-auto" loading={busy}>
+                      <Button type="submit" h={48} px={28} className="flex-auto" loading={busy}>
                         Shorten
                       </Button>
                     )}

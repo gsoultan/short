@@ -35,7 +35,7 @@ function DomainsPage() {
         Use your own domain for short links. The same ending can exist on each domain, so {main}/launch and {example}/launch are two
         links.
       </Heading>
-      <form {...props} className="max-w-[640px]" aria-label="Add a domain">
+      <Card component="form" {...props} aria-label="Add a domain">
         <form.Field name="host">
           {(f) => (
             <TextInput
@@ -49,7 +49,7 @@ function DomainsPage() {
                   <div className="min-w-0 flex-[999_1_220px]">{input}</div>
                   <form.Subscribe selector={(s) => s.isSubmitting}>
                     {(busy) => (
-                      <Button type="submit" h={48} className="flex-auto" loading={busy}>
+                      <Button type="submit" h={44} className="flex-auto" loading={busy}>
                         Add domain
                       </Button>
                     )}
@@ -59,7 +59,7 @@ function DomainsPage() {
             />
           )}
         </form.Field>
-      </form>
+      </Card>
       {site.data && (
         <Card component="section" py={18} aria-label={main}>
           <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2">
@@ -120,7 +120,7 @@ function One({ domain: d, main }: { domain: Domain; main: string }) {
           <p>Add these two records where you manage DNS for {d.host}. Changes can take an hour to show up.</p>
           <ul className="flex flex-col gap-2.5">
             {records.map(([type, name, value]) => (
-              <li key={type} className="flex items-center gap-3 rounded-[10px] bg-soft py-3 pr-2 pl-4">
+              <li key={type} className="flex items-center gap-3 rounded-xl bg-soft py-3 pr-2 pl-4">
                 <dl className="flex min-w-0 flex-1 flex-wrap gap-x-6 gap-y-1.5">
                   <div className="flex-[0_0_76px]">
                     <dt className="text-[13px] text-mut">Type</dt>

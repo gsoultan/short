@@ -1,4 +1,4 @@
-import { Button, Checkbox, Group, TextInput } from '@mantine/core';
+import { Button, Card, Checkbox, Group, TextInput } from '@mantine/core';
 import { useQuery } from '@connectrpc/connect-query';
 import { useState } from 'react';
 import { api, methods, refresh, useAction } from '../api';
@@ -45,7 +45,7 @@ export function ApiKeys() {
         </a>{' '}
         lists every call.
       </Heading>
-      <form {...props} className="flex max-w-[640px] flex-col gap-4" aria-label="Create a key">
+      <Card component="form" {...props} className="gap-4" aria-label="Create a key">
         <form.Field name="name">
           {(f) => (
             <TextInput
@@ -58,7 +58,7 @@ export function ApiKeys() {
                   <div className="min-w-0 flex-[999_1_240px]">{input}</div>
                   <form.Subscribe selector={(s) => s.isSubmitting}>
                     {(busy) => (
-                      <Button type="submit" h={48} className="flex-auto" loading={busy}>
+                      <Button type="submit" h={44} className="flex-auto" loading={busy}>
                         Create key
                       </Button>
                     )}
@@ -81,7 +81,7 @@ export function ApiKeys() {
             )}
           </form.Field>
         )}
-      </form>
+      </Card>
       {fresh && (
         <Secret value={fresh.value} name="key" onHide={() => setFresh(undefined)}>
           <strong>Copy this key now.</strong> It isn’t stored, so it can’t be shown again.

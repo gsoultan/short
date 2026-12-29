@@ -14,16 +14,18 @@ interface Device {
   look?: Look;
   /** Whether links are kept on this device. */
   offline: boolean;
+  /** Whether the menu at the side shows only its icons. */
+  narrow: boolean;
   installer?: InstallPrompt;
   set(change: Partial<Device>): void;
 }
 
 /** Choices that belong to this device, not the account. */
 export const useDevice = create<Device>()(
-  persist((set) => ({ offline: true, set }), {
+  persist((set) => ({ offline: true, narrow: false, set }), {
     // look.js reads this too.
     name: 'short.device',
-    partialize: ({ look, offline }) => ({ look, offline }),
+    partialize: ({ look, offline, narrow }) => ({ look, offline, narrow }),
   }),
 );
 
